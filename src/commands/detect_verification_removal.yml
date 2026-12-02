@@ -1,0 +1,76 @@
+description: >
+  Fail the job when the diff from the default branch to HEAD removes a
+  verification step. Blocking rules, matched on added lines (Markdown and
+  other docs are ignored): `ignoreBuildErrors: true`, `--passWithNoTests`,
+  `|| true` (or `|| :`) on a test runner or package.json test script, a test
+  glob newly added to a tsconfig `exclude`, `.only` in JS/TS, and a deleted
+  test file whose source file is still present (renames are not deletions).
+  Warning-only rules (reported, never failing): eslint-disable, @ts-ignore,
+  @ts-nocheck, @ts-expect-error, `.skip` / `xit`, other `|| true` and
+  `|| exit 0`, `continue-on-error: true`, `ignoreDuringBuilds`,
+  `skipLibCheck: true`, `--no-verify`. Writes a JSON report of blocked and
+  warning findings to `report_path`.
+
+  Exceptions are paths in `allow`. Any change to this guard's invocation in
+  `self_config_files` (including its `allow` list, or removing it) also
+  fails, so an exception cannot ride along with the change it excuses. A
+  guard that is deleted from the config does not run at all, so make the
+  job a required status check in branch protection, or run it from a Config
+  Source repository the checked-out repository cannot edit.
+
+  Fails closed when the base revision cannot be resolved. On the default
+  branch itself it passes without checking, since changes are checked on
+  their pull request branch.
+parameters:
+  default_branch:
+    type: string
+    default: main
+    description: >
+      Branch to diff against: the base is `git merge-base HEAD
+      origin/<default_branch>`, fetched first. Also the branch on which the
+      check is skipped.
+  base_revision:
+    type: string
+    default: ""
+    description: >
+      Explicit base revision. Empty (the default) uses the merge-base above.
+      `pipeline.git.base_revision` is not a pull request base (it is the
+      previous build, and is empty on GitHub App pipelines), so do not pass
+      it here.
+  allow:
+    type: string
+    default: ""
+    description: >
+      Whitespace- or newline-separated path globs exempted from the blocking
+      rules (their findings are reported as warnings). `*` also matches `/`.
+      An entry of the form `<repo>:<glob>` applies only when
+      CIRCLE_PROJECT_REPONAME is `<repo>`, for a shared Config Source used by
+      several repositories.
+  self_config_files:
+    type: string
+    default: .circleci/config.yml
+    description: >
+      Whitespace-separated config files in the checked-out repository whose
+      guard invocation is compared between base and HEAD.
+  self_job_pattern:
+    type: string
+    default: verification_guard
+    description: >
+      Extended regular expression (awk) for the YAML line that starts the
+      guard's invocation in `self_config_files`; that line and the deeper
+      indented lines after it are compared.
+  report_path:
+    type: string
+    default: /tmp/verification-guard/report.json
+    description: Path of the JSON report.
+steps:
+  - run:
+      name: Detect verification removal
+      environment:
+        PARAM_DEFAULT_BRANCH: <<parameters.default_branch>>
+        PARAM_BASE_REVISION: <<parameters.base_revision>>
+        PARAM_ALLOW: <<parameters.allow>>
+        PARAM_SELF_CONFIG_FILES: <<parameters.self_config_files>>
+        PARAM_SELF_JOB_PATTERN: <<parameters.self_job_pattern>>
+        PARAM_REPORT_PATH: <<parameters.report_path>>
+      command: <<include(scripts/detect_verification_removal.sh)>>

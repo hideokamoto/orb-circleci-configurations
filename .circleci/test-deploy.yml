@@ -238,6 +238,44 @@ jobs:
             - run:
                 name: Simulated deploy
                 command: echo "deploying orb-test to ci-validation"
+  # Exercises detect_verification_removal through the real orb parameter
+  # pipeline against a local git fixture (its own bare "origin", never a real
+  # remote): a feature branch with an ordinary change must pass and write a
+  # "passed" report. The blocking rules are covered by BATS; a blocked run
+  # fails the step, so it cannot be asserted from inside this job.
+  test_detect_verification_removal:
+    executor: configurations/base_pinned
+    working_directory: /tmp/verification-guard-fixture
+    steps:
+      - run:
+          name: Build a local git fixture with a feature branch
+          command: |
+            REMOTE_DIR="$(mktemp -d)"
+            git init --quiet --bare "$REMOTE_DIR"
+            git init --quiet -b main .
+            git config user.email "test@example.com"
+            git config user.name "Test"
+            git remote add origin "$REMOTE_DIR"
+            mkdir -p src
+            echo 'export const foo = 1;' > src/foo.ts
+            echo 'it("foo", () => {});' > src/foo.test.ts
+            git add -A
+            git commit --quiet -m "base"
+            git push --quiet origin main
+            git checkout --quiet -b feature
+            echo 'export const foo = 2;' > src/foo.ts
+            git commit --quiet -am "change"
+      - configurations/detect_verification_removal:
+          report_path: /tmp/verification-guard-report/report.json
+      - run:
+          name: Assert the report says passed
+          command: |
+            STATUS="$(jq -r .status /tmp/verification-guard-report/report.json)"
+            if [ "$STATUS" != passed ]; then
+              echo "Expected status passed, got '${STATUS}'" >&2
+              exit 1
+            fi
+            echo "verification guard report: ${STATUS}"
   test_skip_unless_changed:
     # Exercises the command's "continue" path against this checkout's real
     # git history: base_revision is left empty (mirrors a GitHub App
@@ -538,6 +576,8 @@ workflows:
           filters: *filters
       - test_skip_unless_changed:
           filters: *filters
+      - test_detect_verification_removal:
+          filters: *filters
       - test_with_deploy_marker:
           filters: *filters
       - test_npm_publish_oidc:
@@ -667,6 +707,7 @@ workflows:
             - test_generate_release_notes_from_deploy_diff
             - test_with_deploy_marker
             - test_skip_unless_changed
+            - test_detect_verification_removal
             - test_resolve_deploy_tag
             - test_resolve_deploy_tag_halts_without_tag
             - test_push_deploy_tag

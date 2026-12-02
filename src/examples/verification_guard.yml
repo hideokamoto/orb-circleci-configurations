@@ -1,0 +1,20 @@
+description: >
+  Run the verification guard on every push to a non-default branch. Make
+  `configurations/verification_guard` a required status check in the
+  repository's branch protection: a pull request that deletes this job then
+  cannot merge. An exception goes in `allow`; that change fails the guard
+  itself, so it lands only when a maintainer merges it past the red check.
+usage:
+  version: 2.1
+
+  orbs:
+    configurations: hideokamoto/configurations@x.y.z
+
+  workflows:
+    ci:
+      jobs:
+        - configurations/verification_guard
+        # With exceptions (changing this list fails the guard on purpose):
+        # - configurations/verification_guard:
+        #     allow: |
+        #       src/legacy/*.test.ts

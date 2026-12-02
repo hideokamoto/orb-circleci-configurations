@@ -1,0 +1,41 @@
+description: >
+  Check out the repository and run `detect_verification_removal`, then store
+  its JSON report as an artifact (also on failure), so blocked and warning
+  counts can be aggregated per month from the run artifacts. See the command
+  for the rules, the `allow` list and why the job should be a required
+  status check.
+executor:
+  name: base_pinned
+  resource_class: <<parameters.resource_class>>
+parameters:
+  resource_class:
+    type: string
+    default: small
+    description: Resource class of the guard container.
+  default_branch:
+    type: string
+    default: main
+    description: Passed to `detect_verification_removal`.
+  allow:
+    type: string
+    default: ""
+    description: Passed to `detect_verification_removal`.
+  self_config_files:
+    type: string
+    default: .circleci/config.yml
+    description: Passed to `detect_verification_removal`.
+  self_job_pattern:
+    type: string
+    default: verification_guard
+    description: Passed to `detect_verification_removal`.
+steps:
+  - checkout
+  - detect_verification_removal:
+      default_branch: <<parameters.default_branch>>
+      allow: <<parameters.allow>>
+      self_config_files: <<parameters.self_config_files>>
+      self_job_pattern: <<parameters.self_job_pattern>>
+      report_path: /tmp/verification-guard/report.json
+  - store_artifacts:
+      path: /tmp/verification-guard
+      destination: verification-guard
