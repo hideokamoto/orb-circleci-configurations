@@ -99,7 +99,7 @@ review for `trivy`); in short:
 
 ```
 src/
-  @orb.yml        # description / display / imported orbs (node, aws-cli, gh)
+  @orb.yml        # description / display / imported orbs (node, gh, slack)
   commands/       # reusable step sequences (added from Phase 1)
   jobs/           # ready-to-call jobs (added from Phase 2)
   executors/      # base_pinned, trivy
