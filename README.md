@@ -131,11 +131,14 @@ yamllint -c .yamllint src .circleci
 
 # Check that boolean parameters passed to scripts are tested with "1"
 bash .circleci/scripts/check-bool-env-tests.sh
+
+# Check that copied parameter defaults still match
+bash .circleci/scripts/check-shared-defaults.sh
 ```
 
 `.circleci/config.yml` runs the equivalent checks (`orb-tools/lint`,
 `orb-tools/pack`, `orb-tools/review`, `shellcheck/check`, `bats/run`,
-`check-bool-env-tests`) on every push.
+`check-bool-env-tests`, `check-shared-defaults`) on every push.
 
 A boolean parameter placed in a run step's `environment:` reaches the script
 as `"1"` / `"0"`, not `"true"` / `"false"`, so scripts accept both forms
