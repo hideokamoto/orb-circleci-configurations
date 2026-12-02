@@ -1,7 +1,8 @@
 description: >
   Run the dependency audit for the checked-out repo (pnpm or npm, detected from
-  the lockfile). On failure, optionally ask CircleCI's Chunk agent to open a
-  `fix(deps):` pull request and report the outcome to Slack. Attach the
+  the lockfile, or forced with package_manager). On failure, optionally ask
+  CircleCI's Chunk agent to open a `fix(deps):` pull request and report the
+  outcome to Slack. Attach the
   `circleci` (CIRCLE_TOKEN), `github` (GITHUB_TOKEN) and `slack` contexts to
   this job in the consuming workflow — see examples/dependency_audit.yml.
 executor:
@@ -21,6 +22,11 @@ parameters:
     type: string
     default: high
     description: Severity threshold passed to `<pm> audit --audit-level`.
+  package_manager:
+    type: enum
+    enum: [auto, pnpm, npm]
+    default: auto
+    description: Force a package manager instead of lockfile auto-detection.
   chunk_fix:
     type: boolean
     default: true
@@ -33,15 +39,12 @@ steps:
   - checkout
   - audit_deps:
       audit_level: <<parameters.audit_level>>
+      package_manager: <<parameters.package_manager>>
   - when:
       condition: <<parameters.chunk_fix>>
       steps:
-        - run:
-            name: Ask Chunk to open a fix PR
-            when: on_fail
-            environment:
-              DEP_AUDIT_LEVEL: <<parameters.audit_level>>
-            command: <<include(scripts/chunk_audit_fix.sh)>>
+        - chunk_audit_fix:
+            audit_level: <<parameters.audit_level>>
   - when:
       condition: <<parameters.slack_notify>>
       steps:

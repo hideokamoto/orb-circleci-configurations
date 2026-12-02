@@ -52,6 +52,13 @@ yaml_param_default() {
   [ "${actual}" = "${expected}" ]
 }
 
+@test "deploy_tag_glob defaults match on skip_unless_changed and tag_release" {
+  local command_file="${REPO_ROOT}/src/commands/skip_unless_changed.yml"
+  local job_file="${REPO_ROOT}/src/jobs/tag_release.yml"
+  [ "$(yaml_param_default "${command_file}" deploy_tag_glob)" = \
+    "$(yaml_param_default "${job_file}" deploy_tag_glob)" ]
+}
+
 @test "circleci CLI version and sha256 defaults match on the command and the job" {
   local command_file="${REPO_ROOT}/src/commands/generate_release_notes_from_deploy_diff.yml"
   local job_file="${REPO_ROOT}/src/jobs/github_release_from_deploy_tag.yml"
