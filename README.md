@@ -69,10 +69,10 @@ the map, not the spec.
 | command | `cdk_synth` | Runs `cdk synth` against a placeholder AWS account/region, so a validate job can synth without real AWS credentials. |
 | job | `cdk_validate` | Builds an AWS CDK app and runs `cdk_synth` (placeholder account/region), optionally followed by the test script and `store_test_results`. |
 | job | `deploy_cancel` | Marks the workflow's Deploys marker CANCELED after the deploy job was canceled or failed, tolerating a marker the deploy job already resolved. |
-| job | `dependency_audit` | Runs `audit_deps`, then on failure `chunk_audit_fix` and a Slack notification. |
+| job | `dependency_audit` | Runs `audit_deps` (lockfile detection, or `package_manager` set to `pnpm` or `npm`), then on failure the `chunk_audit_fix` command and a Slack notification. |
 | job | `github_release_from_deploy_tag` | Creates a GitHub Release for the deploy tag on the current commit (`resolve_deploy_tag` → `gh/setup` → existing-release check → `resolve_previous_deploy_tag` → `generate_release_notes_from_deploy_diff` → `create_github_release`). Run it after the job that pushes the tag. |
 | job | `npm_semantic_release` | Releases an npm package (pnpm / bun / npm, or a pnpm workspace via multi-semantic-release) with a pinned semantic-release and publishes it over OIDC through `npm_publish_oidc`. |
-| job | `tag_release` | Pushes the date-stamped deploy tag after a deploy (`skip_unless_changed` → `gh/setup` → `push_deploy_tag`), reusing a deploy tag the commit already has instead of adding a second one. |
+| job | `tag_release` | Pushes the date-stamped deploy tag after a deploy (`skip_unless_changed` → `gh/setup` → `push_deploy_tag`), reusing a deploy tag the commit already has instead of adding a second one. `deploy_tag_glob` is a parameter of this job. Keep it in sync with `date_format` and `tag_regex` when those are overridden. |
 
 Both executors pin their Docker image by digest rather than by a mutable tag
 (such as `:current`), so a given commit's CI behavior stays reproducible over
@@ -99,7 +99,7 @@ review for `trivy`); in short:
 
 ```
 src/
-  @orb.yml        # description / display / imported orbs (node, aws-cli, gh)
+  @orb.yml        # description / display / imported orbs (node, gh, slack)
   commands/       # reusable step sequences (added from Phase 1)
   jobs/           # ready-to-call jobs (added from Phase 2)
   executors/      # base_pinned, trivy
@@ -131,11 +131,14 @@ yamllint -c .yamllint src .circleci
 
 # Check that boolean parameters passed to scripts are tested with "1"
 bash .circleci/scripts/check-bool-env-tests.sh
+
+# Check that copied parameter defaults still match
+bash .circleci/scripts/check-shared-defaults.sh
 ```
 
 `.circleci/config.yml` runs the equivalent checks (`orb-tools/lint`,
 `orb-tools/pack`, `orb-tools/review`, `shellcheck/check`, `bats/run`,
-`check-bool-env-tests`) on every push.
+`check-bool-env-tests`, `check-shared-defaults`) on every push.
 
 A boolean parameter placed in a run step's `environment:` reaches the script
 as `"1"` / `"0"`, not `"true"` / `"false"`, so scripts accept both forms

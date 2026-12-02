@@ -2,7 +2,7 @@
 
 Orbs are shipped as individual `orb.yml` files, however, to make development easier, it is possible to author an orb in _unpacked_ form, which can be _packed_ with the CircleCI CLI and published.
 
-The default `.circleci/config.yml` file contains the configuration code needed to automatically pack, test, and deploy any changes made to the contents of the orb source in this directory.
+The root README documents the two pipelines that pack, test, and publish this directory. `.circleci/config.yml` lints and tests a pull request. `.circleci/release.yml` publishes a version when that pull request merges to `main`.
 
 ## @orb.yml
 

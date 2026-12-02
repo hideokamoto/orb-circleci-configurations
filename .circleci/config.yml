@@ -45,6 +45,16 @@ jobs:
           name: Check boolean environment parameters are tested with "1"
           command: bash .circleci/scripts/check-bool-env-tests.sh
 
+  # tag_regex, deploy_tag_glob, and the CircleCI CLI pin are copied.
+  # Fail when the copies diverge.
+  check-shared-defaults:
+    executor: orb-tools/default
+    steps:
+      - checkout
+      - run:
+          name: Check shared parameter defaults match
+          command: bash .circleci/scripts/check-shared-defaults.sh
+
   # Model-checks specs/wporg_svn_deploy.qnt (the wporg_svn_deploy command
   # against concurrent, failing and rerun release pipelines) with Quint's
   # simulator.
@@ -86,6 +96,8 @@ workflows:
           filters: *filters
       - check-bool-env-tests:
           filters: *filters
+      - check-shared-defaults:
+          filters: *filters
       - check-quint-spec:
           filters: *filters
       # Triggers the next workflow in the Orb Development Kit.
@@ -93,5 +105,5 @@ workflows:
           pipeline_number: << pipeline.number >>
           vcs_type: << pipeline.project.type >>
           orb_name: configurations
-          requires: [orb-tools/lint, orb-tools/pack, orb-tools/review, shellcheck/check, bats/run, check-release-config, check-bool-env-tests, check-quint-spec]
+          requires: [orb-tools/lint, orb-tools/pack, orb-tools/review, shellcheck/check, bats/run, check-release-config, check-bool-env-tests, check-shared-defaults, check-quint-spec]
           filters: *filters
