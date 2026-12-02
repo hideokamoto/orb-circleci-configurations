@@ -52,14 +52,14 @@ if [ -z "${shell_tag_regex}" ]; then
 fi
 expect_equal tag_regex "${tag_regex_values[@]}" "${shell_tag_regex}"
 
-expect_equal deploy_tag_glob \
-  "$(param_default src/commands/skip_unless_changed.yml deploy_tag_glob)" \
-  "$(param_default src/jobs/tag_release.yml deploy_tag_glob)"
+command_glob="$(param_default src/commands/skip_unless_changed.yml deploy_tag_glob)"
+job_glob="$(param_default src/jobs/tag_release.yml deploy_tag_glob)"
+expect_equal deploy_tag_glob "${command_glob}" "${job_glob}"
 
 for key in circleci_cli_version circleci_cli_sha256; do
-  expect_equal "${key}" \
-    "$(param_default src/commands/generate_release_notes_from_deploy_diff.yml "${key}")" \
-    "$(param_default src/jobs/github_release_from_deploy_tag.yml "${key}")"
+  command_pin="$(param_default src/commands/generate_release_notes_from_deploy_diff.yml "${key}")"
+  job_pin="$(param_default src/jobs/github_release_from_deploy_tag.yml "${key}")"
+  expect_equal "${key}" "${command_pin}" "${job_pin}"
 done
 
 echo "shared defaults match"
