@@ -1,0 +1,51 @@
+description: >
+  Fail the job when the diff from the default branch to HEAD removes a
+  verification step. The default branch is the one origin's HEAD points at;
+  the base is `git merge-base HEAD origin/<default branch>`, fetched first.
+  Blocking rules, matched on added lines (Markdown and other docs are
+  ignored): `ignoreBuildErrors: true`, `--passWithNoTests` or
+  `passWithNoTests: true` (vitest/jest config, package.json `jest`),
+  `|| true` (or `|| :`) on a test runner or package.json test script, a test
+  glob newly added to a tsconfig `exclude`, `.only` or `.only.each` in JS/TS, and a deleted
+  test file (a test/spec suffix, or any JS/TS file under `__tests__`) whose
+  source file is still present (renames are not deletions).
+  Warning-only rules (reported, never failing): eslint-disable, @ts-ignore,
+  @ts-nocheck, @ts-expect-error, `.skip` / `xit`,
+  `|| exit 0`, `continue-on-error: true`, `ignoreDuringBuilds`,
+  `skipLibCheck: true`, `--no-verify`. Writes a JSON report of blocked and
+  warning findings to `report_path`.
+
+  Exceptions are paths in `allow`. Any change to this guard's invocation in
+  a `.circleci/*.yml` file the pull request touches (any key, including the
+  `allow` list, or removing it) also fails, so an exception cannot ride
+  along with the change it excuses. A guard that is deleted from the config
+  does not run at all, so make the job a required status check in branch
+  protection, or run it from a Config Source repository the checked-out
+  repository cannot edit.
+
+  Fails closed when origin's default branch or the base revision cannot be
+  resolved. On the default branch itself it passes without checking, since
+  changes are checked on their pull request branch. Neither the branch nor
+  the base is a parameter: the config under review could otherwise point
+  the guard at its own branch.
+parameters:
+  allow:
+    type: string
+    default: ""
+    description: >
+      Whitespace- or newline-separated path globs exempted from the blocking
+      rules (their findings are reported as warnings). `*` also matches `/`.
+      An entry of the form `<repo>:<glob>` applies only when
+      CIRCLE_PROJECT_REPONAME is `<repo>`, for a shared Config Source used by
+      several repositories.
+  report_path:
+    type: string
+    default: /tmp/verification-guard/report.json
+    description: Path of the JSON report.
+steps:
+  - run:
+      name: Detect verification removal
+      environment:
+        PARAM_ALLOW: <<parameters.allow>>
+        PARAM_REPORT_PATH: <<parameters.report_path>>
+      command: <<include(scripts/detect_verification_removal.sh)>>
