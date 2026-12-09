@@ -15,19 +15,49 @@ set -euo pipefail
 CIRCLECI_CLI="${CIRCLECI_CLI:-/usr/bin/circleci}"
 
 DOC_FILE_ERE='\.(md|mdx|markdown|rst|txt)$'
-JS_FILE_ERE='\.[cm]?[jt]sx?$'
 TSCONFIG_ERE='(^|/)tsconfig[^/]*\.json$'
 TEST_ENTRY_ERE='(test|spec|__tests__)'
-RUNNER_ERE='(vitest|jest|mocha|ava|pytest|bats|tsc|playwright|cypress|go[[:space:]]+test|cargo[[:space:]]+test|(npm|pnpm|yarn|bun)([[:space:]]+run)?[[:space:]]+test|"test[^"]*"[[:space:]]*:)'
-OR_TRUE_ERE='\|\|[[:space:]]*(true|:)([^[:alnum:]_]|$)'
-IGNORE_BUILD_ERRORS_ERE='ignoreBuildErrors["'"'"']?[[:space:]]*:[[:space:]]*true'
-PASS_WITH_NO_TESTS_ERE='--passWithNoTests|--pass-with-no-tests'
-FOCUSED_TEST_ERE='(^|[^[:alnum:]_.])(describe|it|test|context|suite)\.only[[:space:]]*\('
-SUPPRESSION_ERE='eslint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error'
-SKIPPED_TEST_ERE='(^|[^[:alnum:]_])((describe|it|test|context|suite)\.skip|xit|xdescribe|xtest)[[:space:]]*\('
-FAILURE_IGNORED_ERE='\|\|[[:space:]]*exit[[:space:]]+0|\|\|[[:space:]]*(true|:)([^[:alnum:]_]|$)|continue-on-error:[[:space:]]*true'
-CHECK_DISABLED_ERE='ignoreDuringBuilds|skipLibCheck["'"'"']?[[:space:]]*:[[:space:]]*true|--no-verify'
 DELETED_TEST_ERE='[._](test|spec)\.[cm]?[jt]sx?$|_test\.go$|(^|/)test_[^/]*\.py$'
+
+# Line rules, checked against every line added outside doc files. Rows are
+# scanned in order and the first matching row wins. Columns are separated by
+# one tab each (a trailing empty column may be left off):
+#   level    BLOCK fails the job; WARN only reports. A BLOCK row on a path in
+#            PARAM_ALLOW is reported as WARN with rule id <rule_id>_allowed.
+#   rule_id  name shown in the output and the report.
+#   path     ERE the file path must match; empty matches any path.
+#   line     ERE the added line must match.
+#   require  second ERE the added line must also match; empty means none.
+RULE_LEVEL=()
+RULE_ID=()
+RULE_PATH=()
+RULE_LINE=()
+RULE_REQUIRE=()
+load_line_rules() {
+    local level rule_id path_ere line_ere require_ere
+    while IFS=$'\x1f' read -r level rule_id path_ere line_ere require_ere; do
+        case "$level" in
+            BLOCK|WARN) ;;
+            *) echo "Line rule ${rule_id}: level must be BLOCK or WARN, not '${level}'." >&2; exit 2 ;;
+        esac
+        RULE_LEVEL+=("$level")
+        RULE_ID+=("$rule_id")
+        RULE_PATH+=("$path_ere")
+        RULE_LINE+=("$line_ere")
+        RULE_REQUIRE+=("$require_ere")
+    done < <(tr '\t' '\037' <<'EOF'
+BLOCK	ignore_build_errors		ignoreBuildErrors["']?[[:space:]]*:[[:space:]]*true
+BLOCK	pass_with_no_tests		--passWithNoTests|--pass-with-no-tests
+BLOCK	test_failure_ignored		\|\|[[:space:]]*(true|:)([^[:alnum:]_]|$)	(vitest|jest|mocha|ava|pytest|bats|tsc|playwright|cypress|go[[:space:]]+test|cargo[[:space:]]+test|(npm|pnpm|yarn|bun)([[:space:]]+run)?[[:space:]]+test|"test[^"]*"[[:space:]]*:)
+BLOCK	focused_test	\.[cm]?[jt]sx?$	(^|[^[:alnum:]_.])(describe|it|test|context|suite)\.only[[:space:]]*\(
+WARN	suppression		eslint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error
+WARN	skipped_test	\.[cm]?[jt]sx?$	(^|[^[:alnum:]_])((describe|it|test|context|suite)\.skip|xit|xdescribe|xtest)[[:space:]]*\(
+WARN	failure_ignored		\|\|[[:space:]]*exit[[:space:]]+0|\|\|[[:space:]]*(true|:)([^[:alnum:]_]|$)|continue-on-error:[[:space:]]*true
+WARN	check_disabled		ignoreDuringBuilds|skipLibCheck["']?[[:space:]]*:[[:space:]]*true|--no-verify
+EOF
+)
+}
+load_line_rules
 
 BLOCKS=()
 WARNINGS=()
@@ -101,39 +131,20 @@ added_lines() {
 }
 
 check_added_lines() {
-    local path lineno text
+    local path lineno text i
     while IFS=$'\x1f' read -r path lineno text; do
         [[ "$path" =~ $DOC_FILE_ERE ]] && continue
-
-        local blocked=""
-        if [[ "$text" =~ $IGNORE_BUILD_ERRORS_ERE ]]; then
-            blocked=ignore_build_errors
-        elif [[ "$text" =~ $PASS_WITH_NO_TESTS_ERE ]]; then
-            blocked=pass_with_no_tests
-        elif [[ "$text" =~ $OR_TRUE_ERE ]] && [[ "$text" =~ $RUNNER_ERE ]]; then
-            blocked=test_failure_ignored
-        elif [[ "$path" =~ $JS_FILE_ERE ]] && [[ "$text" =~ $FOCUSED_TEST_ERE ]]; then
-            blocked=focused_test
-        fi
-
-        if [ -n "$blocked" ]; then
-            if is_allowed "$path"; then
-                record WARN "${blocked}_allowed" "$path" "$lineno" "$text"
+        for i in "${!RULE_ID[@]}"; do
+            [ -z "${RULE_PATH[i]}" ] || [[ "$path" =~ ${RULE_PATH[i]} ]] || continue
+            [[ "$text" =~ ${RULE_LINE[i]} ]] || continue
+            [ -z "${RULE_REQUIRE[i]}" ] || [[ "$text" =~ ${RULE_REQUIRE[i]} ]] || continue
+            if [ "${RULE_LEVEL[i]}" = BLOCK ] && is_allowed "$path"; then
+                record WARN "${RULE_ID[i]}_allowed" "$path" "$lineno" "$text"
             else
-                record BLOCK "$blocked" "$path" "$lineno" "$text"
+                record "${RULE_LEVEL[i]}" "${RULE_ID[i]}" "$path" "$lineno" "$text"
             fi
-            continue
-        fi
-
-        if [[ "$text" =~ $SUPPRESSION_ERE ]]; then
-            record WARN suppression "$path" "$lineno" "$text"
-        elif [[ "$path" =~ $JS_FILE_ERE ]] && [[ "$text" =~ $SKIPPED_TEST_ERE ]]; then
-            record WARN skipped_test "$path" "$lineno" "$text"
-        elif [[ "$text" =~ $FAILURE_IGNORED_ERE ]]; then
-            record WARN failure_ignored "$path" "$lineno" "$text"
-        elif [[ "$text" =~ $CHECK_DISABLED_ERE ]]; then
-            record WARN check_disabled "$path" "$lineno" "$text"
-        fi
+            break
+        done
     done < <(added_lines)
 }
 
