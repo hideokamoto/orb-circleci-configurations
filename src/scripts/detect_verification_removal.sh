@@ -48,6 +48,7 @@ load_line_rules() {
     done < <(tr '\t' '\037' <<'EOF'
 BLOCK	ignore_build_errors		ignoreBuildErrors["']?[[:space:]]*:[[:space:]]*true
 BLOCK	pass_with_no_tests		--passWithNoTests|--pass-with-no-tests
+BLOCK	pass_with_no_tests_config		passWithNoTests["']?[[:space:]]*:[[:space:]]*true
 BLOCK	test_failure_ignored		\|\|[[:space:]]*(true|:)([^[:alnum:]_]|$)	(vitest|jest|mocha|ava|pytest|bats|tsc|playwright|cypress|go[[:space:]]+test|cargo[[:space:]]+test|(npm|pnpm|yarn|bun)([[:space:]]+run)?[[:space:]]+test|"test[^"]*"[[:space:]]*:)
 BLOCK	focused_test	\.[cm]?[jt]sx?$	(^|[^[:alnum:]_.])(describe|it|test|context|suite)\.only[[:space:]]*\(
 WARN	suppression		eslint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error

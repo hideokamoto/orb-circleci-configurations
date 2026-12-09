@@ -108,6 +108,36 @@ commit_all() {
     [[ "$output" == *"[pass_with_no_tests] package.json:1"* ]]
 }
 
+@test "passWithNoTests: true in a vitest config fails with the file and line" {
+    write_file vitest.config.ts 'export default defineConfig({
+  test: { passWithNoTests: true },
+});'
+    commit_all "pass with no tests in config"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[pass_with_no_tests_config] vitest.config.ts:2"* ]]
+    [ "$(jq -r '.blocked[0].rule' "$PARAM_REPORT_PATH")" = pass_with_no_tests_config ]
+}
+
+@test "passWithNoTests: false in a vitest config passes" {
+    write_file vitest.config.ts 'export default defineConfig({
+  test: { passWithNoTests: false },
+});'
+    commit_all "explicit false"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+}
+
+@test "passWithNoTests: true in a Markdown file passes" {
+    write_file docs/testing.md 'Set `passWithNoTests: true` only for empty packages.'
+    commit_all "docs"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+}
+
 @test "|| true on the test script fails" {
     write_file package.json '{ "scripts": { "test": "vitest run || true" } }'
     commit_all "ignore test failure"

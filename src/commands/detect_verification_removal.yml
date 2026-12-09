@@ -1,7 +1,8 @@
 description: >
   Fail the job when the diff from the default branch to HEAD removes a
   verification step. Blocking rules, matched on added lines (Markdown and
-  other docs are ignored): `ignoreBuildErrors: true`, `--passWithNoTests`,
+  other docs are ignored): `ignoreBuildErrors: true`, `--passWithNoTests`
+  or `passWithNoTests: true` (vitest/jest config, package.json `jest`),
   `|| true` (or `|| :`) on a test runner or package.json test script, a test
   glob newly added to a tsconfig `exclude`, `.only` in JS/TS, and a deleted
   test file whose source file is still present (renames are not deletions).
