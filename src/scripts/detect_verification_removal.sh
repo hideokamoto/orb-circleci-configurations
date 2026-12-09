@@ -24,7 +24,9 @@ TSCONFIG_ERE='(^|/)tsconfig[^/]*\.json$'
 TEST_ENTRY_ERE='(test|spec|__tests__)'
 SELF_CONFIG_ERE='^\.circleci/.*\.ya?ml$'
 SELF_BLOCK_ERE='verification_guard|detect_verification_removal'
-DELETED_TEST_ERE='[._](test|spec)\.[cm]?[jt]sx?$|_test\.go$|(^|/)test_[^/]*\.py$'
+# Test files whose deletion is checked: a test/spec suffix, Go and pytest
+# names, and any JS/TS file under __tests__ (Jest's default testMatch).
+DELETED_TEST_ERE='[._](test|spec)\.[cm]?[jt]sx?$|(^|/)__tests__/.*\.[cm]?[jt]sx?$|_test\.go$|(^|/)test_[^/]*\.py$'
 
 # Line rules, checked against every line added outside doc files. Rows are
 # scanned in order and the first matching row wins. Columns are separated by
@@ -193,7 +195,7 @@ source_candidates() {
         *_test.go) printf '%s/%s\n' "$dir" "${base%_test.go}.go"; return 0 ;;
         test_*.py) printf '%s/%s\n' "$dir" "${base#test_}"; return 0 ;;
     esac
-    stem="$(sed -E 's/[._](test|spec)\.[cm]?[jt]sx?$//' <<< "$base")"
+    stem="$(sed -E 's/\.[cm]?[jt]sx?$//; s/[._](test|spec)$//' <<< "$base")"
     parent="$dir"
     case "$(basename "$dir")" in
         __tests__|test|tests) parent="$(dirname "$dir")" ;;

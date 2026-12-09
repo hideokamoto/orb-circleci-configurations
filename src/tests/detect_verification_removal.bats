@@ -265,6 +265,31 @@ export const foo = 1;'
     [[ "$output" == *"[deleted_test] src/__tests__/bar.spec.ts: source kept: src/bar.ts"* ]]
 }
 
+@test "deleting a suffix-less test under __tests__ while its source stays fails" {
+    write_file src/__tests__/baz.js 'it("baz", () => {});'
+    write_file src/baz.js 'module.exports = 1;'
+    commit_all "add baz"
+    git push --quiet origin feature:main
+    git rm --quiet src/__tests__/baz.js
+    commit_all "delete baz test"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[deleted_test] src/__tests__/baz.js: source kept: src/baz.js"* ]]
+}
+
+@test "deleting a suffix-less test under __tests__ with its source passes" {
+    write_file src/__tests__/baz.js 'it("baz", () => {});'
+    write_file src/baz.js 'module.exports = 1;'
+    commit_all "add baz"
+    git push --quiet origin feature:main
+    git rm --quiet src/__tests__/baz.js src/baz.js
+    commit_all "delete baz"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+}
+
 @test "deleting a test together with its source passes" {
     git rm --quiet src/foo.test.ts src/foo.ts
     commit_all "delete feature"

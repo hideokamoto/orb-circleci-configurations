@@ -7,7 +7,8 @@ description: >
   `passWithNoTests: true` (vitest/jest config, package.json `jest`),
   `|| true` (or `|| :`) on a test runner or package.json test script, a test
   glob newly added to a tsconfig `exclude`, `.only` in JS/TS, and a deleted
-  test file whose source file is still present (renames are not deletions).
+  test file (a test/spec suffix, or any JS/TS file under `__tests__`) whose
+  source file is still present (renames are not deletions).
   Warning-only rules (reported, never failing): eslint-disable, @ts-ignore,
   @ts-nocheck, @ts-expect-error, `.skip` / `xit`,
   `|| exit 0`, `continue-on-error: true`, `ignoreDuringBuilds`,
