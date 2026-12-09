@@ -224,6 +224,65 @@ commit_all() {
     [ "$status" -eq 0 ]
 }
 
+@test "a tsconfig exclude entry that only contains test as a substring passes" {
+    write_file tsconfig.json '{
+  "include": ["src"],
+  "exclude": [
+    "node_modules",
+    "src/latest",
+    "src/attestation/**",
+    "dist"
+  ]
+}'
+    commit_all "exclude non-test paths"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+}
+
+@test "a block comment that fakes an exclude array is ignored" {
+    write_file tsconfig.json '{
+  "include": ["src"],
+  /* "exclude": [] */
+  "exclude": [
+    "node_modules",
+    "**/*.test.ts"
+  ]
+}'
+    commit_all "exclude tests behind a block comment"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[tsconfig_test_exclude] tsconfig.json:6: exclude: **/*.test.ts"* ]]
+}
+
+@test "a trailing comment that fakes an exclude array is ignored" {
+    write_file tsconfig.json '{
+  "include": ["src"], // "exclude": []
+  "exclude": [
+    "node_modules",
+    "**/*.test.ts"
+  ]
+}'
+    commit_all "exclude tests behind a trailing comment"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[tsconfig_test_exclude] tsconfig.json:5: exclude: **/*.test.ts"* ]]
+}
+
+@test "a tsconfig exclude used as a string value is not read as the key" {
+    write_file tsconfig.json '{
+  "include": ["src"],
+  "vendor": { "mode": "exclude", "paths": ["**/*.test.ts"] },
+  "exclude": ["node_modules"]
+}'
+    commit_all "exclude as a value"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+}
+
 @test "adding tests to tsconfig include passes" {
     write_file tsconfig.json '{
   "include": ["src", "test"],
@@ -321,6 +380,32 @@ export const foo = 1;'
     run bash "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[deleted_test] src/__tests__/bar.spec.ts: source kept: src/bar.ts"* ]]
+}
+
+@test "deleting a test under a nested __tests__ while its source stays fails" {
+    write_file src/__tests__/utils/foo.js 'it("foo", () => {});'
+    write_file src/utils/foo.js 'module.exports = 1;'
+    commit_all "add nested utils test"
+    git push --quiet origin feature:main
+    git rm --quiet src/__tests__/utils/foo.js
+    commit_all "delete nested utils test"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[deleted_test] src/__tests__/utils/foo.js: source kept: src/utils/foo.js"* ]]
+}
+
+@test "deleting a top-level __tests__ file while its source stays fails" {
+    write_file __tests__/bar.test.js 'it("bar", () => {});'
+    write_file bar.js 'module.exports = 1;'
+    commit_all "add top-level test"
+    git push --quiet origin feature:main
+    git rm --quiet __tests__/bar.test.js
+    commit_all "delete top-level test"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[deleted_test] __tests__/bar.test.js: source kept: bar.js"* ]]
 }
 
 @test "deleting a suffix-less test under __tests__ while its source stays fails" {
@@ -496,6 +581,21 @@ export const foo = 1;'
     run bash "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[guard_config_changed]"* ]]
+}
+
+@test "introducing the guard with a flow-style allow list fails" {
+    write_file .circleci/config.yml 'workflows:
+  ci:
+    jobs:
+      - configurations/verification_guard: {allow: next.config.js}
+      - test'
+    write_file next.config.js 'module.exports = { typescript: { ignoreBuildErrors: true } };'
+    commit_all "add guard with a flow-style exception"
+    export PARAM_ALLOW="next.config.js"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[guard_config_changed] .circleci/config.yml"* ]]
 }
 
 @test "editing other jobs in the config passes" {

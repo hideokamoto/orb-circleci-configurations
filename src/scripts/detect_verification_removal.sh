@@ -21,7 +21,9 @@ CIRCLECI_CLI="${CIRCLECI_CLI:-/usr/bin/circleci}"
 
 DOC_FILE_ERE='\.(md|mdx|markdown|rst|txt)$'
 TSCONFIG_ERE='(^|/)tsconfig[^/]*\.json$'
-TEST_ENTRY_ERE='(test|spec|__tests__)'
+# test/spec at a path-element or filename-part boundary, so "src/latest" and
+# "src/attestation" are not test paths.
+TEST_ENTRY_ERE='(^|[/._*-])(tests?|specs?)([/._*-]|$)'
 SELF_CONFIG_ERE='^\.circleci/.*\.ya?ml$'
 SELF_BLOCK_ERE='verification_guard|detect_verification_removal'
 # Test files whose deletion is checked: a test/spec suffix, Go and pytest
@@ -158,21 +160,53 @@ check_added_lines() {
     done < <(added_lines)
 }
 
-# Prints the quoted entries of the first "exclude" array in the JSON text on
-# stdin, one per line (without quotes, escapes kept as written). Full-line //
-# comments are dropped first; a ] inside a quoted entry does not end the
-# array.
+# Prints the quoted entries of the first "exclude" array in the JSONC text on
+# stdin, one per line (without quotes, escapes kept as written).
+#
+# A character scanner tokenizes the text, so no comment or string content can
+# be read as structure. It tracks three states: inside a string (backslash
+# escapes included), inside a // line comment, inside a /* */ block comment.
+# Only outside comments and strings does it recognise the key, a string token
+# whose content is exactly "exclude" followed by ":" then "[", skipping
+# whitespace and comments between them. So a commented-out array is ignored,
+# and a string value of "exclude" is not the key. Inside the array every
+# string token is an entry, so // /* ] and [ within one are plain text.
 exclude_entries() {
-    sed '/^[[:space:]]*\/\//d' | tr '\n' ' ' | awk '
-        match($0, /"exclude"[ \t\r]*:[ \t\r]*\[/) {
-            s = substr($0, RSTART + RLENGTH)
-            for (i = 1; i <= length(s); i++) {
-                c = substr(s, i, 1)
-                if (inq && c == "\\") { cur = cur c substr(s, ++i, 1) }
-                else if (inq && c == "\"") { print cur; cur = ""; inq = 0 }
-                else if (inq) { cur = cur c }
-                else if (c == "\"") { inq = 1 }
-                else if (c == "]") { exit }
+    awk '
+        {
+            n = length($0)
+            for (i = 1; i <= n; i++) {
+                c = substr($0, i, 1)
+                if (inblk) {
+                    if (c == "*" && substr($0, i + 1, 1) == "/") { inblk = 0; i++ }
+                    continue
+                }
+                if (instr) {
+                    if (c == "\\") { cur = cur c substr($0, ++i, 1) }
+                    else if (c == "\"") {
+                        instr = 0
+                        if (inarr) print cur
+                        else want = (cur == "exclude") ? 1 : 0
+                    }
+                    else { cur = cur c }
+                    continue
+                }
+                if (c == "/") {
+                    d = substr($0, i + 1, 1)
+                    if (d == "/") next
+                    if (d == "*") { inblk = 1; i++ }
+                    continue
+                }
+                if (c == "\"") { instr = 1; cur = ""; continue }
+                if (inarr) {
+                    if (c == "[") depth++
+                    else if (c == "]" && --depth == 0) exit
+                    continue
+                }
+                if (c == " " || c == "\t" || c == "\r") continue
+                if (want == 1 && c == ":") want = 2
+                else if (want == 2 && c == "[") { inarr = 1; depth = 1 }
+                else want = 0
             }
         }'
 }
@@ -200,7 +234,7 @@ check_tsconfig_excludes() {
 
 # Prints the source files a deleted test file $1 most likely covers.
 source_candidates() {
-    local path="$1" dir base stem ext parent
+    local path="$1" dir base stem ext parent mirrored stripped
     dir="$(dirname "$path")"
     base="$(basename "$path")"
     case "$base" in
@@ -212,10 +246,16 @@ source_candidates() {
     case "$(basename "$dir")" in
         __tests__|test|tests) parent="$(dirname "$dir")" ;;
     esac
+    # The test directory mirrored onto src (tests/utils -> src/utils), and the
+    # same directory with the test element dropped (src/__tests__/utils ->
+    # src/utils, __tests__ -> the repo root).
+    mirrored="$(sed -E 's#(^|/)(__tests__|tests?)(/|$)#\1src\3#' <<< "$dir")"
+    stripped="$(sed -E 's#(^|/)(__tests__|tests?)(/|$)#\1#; s#/$##' <<< "$dir")"
     for ext in ts tsx js jsx mjs cjs mts cts; do
         printf '%s/%s.%s\n' "$dir" "$stem" "$ext"
         printf '%s/%s.%s\n' "$parent" "$stem" "$ext"
-        printf '%s/%s.%s\n' "$(sed -E 's#(^|/)(__tests__|tests?)(/|$)#\1src\3#' <<< "$dir")" "$stem" "$ext"
+        printf '%s/%s.%s\n' "$mirrored" "$stem" "$ext"
+        printf '%s/%s.%s\n' "${stripped:-.}" "$stem" "$ext"
     done | sed 's#^\./##' | sort -u
 }
 
@@ -257,7 +297,9 @@ check_self_config() {
         before="$({ git show "${BASE}:${file}" 2>/dev/null || true; } | guard_block "$SELF_BLOCK_ERE")"
         after="$({ git show "${HEAD}:${file}" 2>/dev/null || true; } | guard_block "$SELF_BLOCK_ERE")"
         [ "$before" = "$after" ] && continue
-        if [ -z "$before" ] && ! grep -qE '^[[:space:]]*allow:' <<< "$after"; then
+        # allow as a YAML key in block or flow style, quoted or not, so
+        # `{allow: ...}` on the job's own line counts too.
+        if [ -z "$before" ] && ! grep -qE '(^|[[:space:]{,])["'"'"']?allow["'"'"']?[[:space:]]*:' <<< "$after"; then
             continue
         fi
         record BLOCK guard_config_changed "$file" "" "the verification guard invocation changed or was removed"
