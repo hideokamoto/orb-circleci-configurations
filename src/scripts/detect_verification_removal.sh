@@ -159,10 +159,22 @@ check_added_lines() {
 }
 
 # Prints the quoted entries of the first "exclude" array in the JSON text on
-# stdin, one per line (without quotes).
+# stdin, one per line (without quotes, escapes kept as written). Full-line //
+# comments are dropped first; a ] inside a quoted entry does not end the
+# array.
 exclude_entries() {
-    tr '\n' ' ' | sed -n 's/.*"exclude"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' \
-        | grep -o '"[^"]*"' | tr -d '"' || true
+    sed '/^[[:space:]]*\/\//d' | tr '\n' ' ' | awk '
+        match($0, /"exclude"[ \t\r]*:[ \t\r]*\[/) {
+            s = substr($0, RSTART + RLENGTH)
+            for (i = 1; i <= length(s); i++) {
+                c = substr(s, i, 1)
+                if (inq && c == "\\") { cur = cur c substr(s, ++i, 1) }
+                else if (inq && c == "\"") { print cur; cur = ""; inq = 0 }
+                else if (inq) { cur = cur c }
+                else if (c == "\"") { inq = 1 }
+                else if (c == "]") { exit }
+            }
+        }'
 }
 
 check_tsconfig_excludes() {

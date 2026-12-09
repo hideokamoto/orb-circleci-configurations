@@ -195,6 +195,35 @@ commit_all() {
     [[ "$output" == *"[tsconfig_test_exclude] tsconfig.json:5: exclude: **/*.test.ts"* ]]
 }
 
+@test "a tsconfig exclude entry with brackets is still read" {
+    write_file tsconfig.json '{
+  "include": ["src"],
+  "exclude": [
+    "node_modules",
+    "src/app/[id]/**/*.test.ts"
+  ]
+}'
+    commit_all "exclude route tests"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[tsconfig_test_exclude] tsconfig.json:5: exclude: src/app/[id]/**/*.test.ts"* ]]
+}
+
+@test "a commented-out tsconfig exclude entry passes" {
+    write_file tsconfig.json '{
+  "include": ["src"],
+  "exclude": [
+    // "**/*.test.ts",
+    "node_modules"
+  ]
+}'
+    commit_all "comment"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+}
+
 @test "adding tests to tsconfig include passes" {
     write_file tsconfig.json '{
   "include": ["src", "test"],
