@@ -94,7 +94,7 @@ record() {
 # resolved.
 remote_default_branch() {
     git ls-remote --symref origin HEAD 2>/dev/null \
-        | awk -F'\t' '$2 == "HEAD" && sub(/^ref: refs\/heads\//, "", $1) { print $1; exit }' || true
+        | awk -F'\t' '!found && $2 == "HEAD" && sub(/^ref: refs\/heads\//, "", $1) { print $1; found = 1 }' || true
 }
 
 # Prints the merge-base of HEAD and origin/<branch $1>, or nothing when it
@@ -227,7 +227,9 @@ check_tsconfig_excludes() {
             [ -n "$entry" ] || continue
             [[ "$entry" =~ $TEST_ENTRY_ERE ]] || continue
             grep -qxF -- "$entry" <<< "$before" && continue
-            lineno="$(git show "${HEAD}:${path}" | grep -nF -- "\"${entry}\"" | head -n1 | cut -d: -f1)"
+            # Reads to the end of input: under pipefail an early-exiting
+            # reader such as head would SIGPIPE git show and abort the job.
+            lineno="$(git show "${HEAD}:${path}" | awk -v pat="\"${entry}\"" 'n == 0 && index($0, pat) { n = NR } END { if (n) print n }')"
             if is_allowed "$path"; then
                 record WARN tsconfig_test_exclude_allowed "$path" "$lineno" "exclude: ${entry}"
             else

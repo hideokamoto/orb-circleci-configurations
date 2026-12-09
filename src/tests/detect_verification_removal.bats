@@ -316,6 +316,21 @@ ${files}
     [[ "$output" == *"[tsconfig_test_exclude] tsconfig.json:2: exclude: **/*.test.ts"* ]]
 }
 
+@test "a new exclude entry repeated many times later in the file still reports its first line" {
+    local notes
+    notes="$(for i in $(seq 1 20000); do printf '  // note %05d: "**/*.test.ts"\n' "$i"; done)"
+    write_file tsconfig.json "{
+  \"exclude\": [\"**/*.test.ts\"],
+${notes}
+  \"include\": [\"src\"]
+}"
+    commit_all "exclude tests with many repeated mentions"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[tsconfig_test_exclude] tsconfig.json:2: exclude: **/*.test.ts"* ]]
+}
+
 @test "adding tests to tsconfig include passes" {
     write_file tsconfig.json '{
   "include": ["src", "test"],
