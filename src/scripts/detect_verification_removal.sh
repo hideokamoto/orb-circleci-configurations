@@ -53,7 +53,7 @@ BLOCK	test_failure_ignored		\|\|[[:space:]]*(true|:)([^[:alnum:]_]|$)	(vitest|je
 BLOCK	focused_test	\.[cm]?[jt]sx?$	(^|[^[:alnum:]_.])(describe|it|test|context|suite)\.only[[:space:]]*\(
 WARN	suppression		eslint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error
 WARN	skipped_test	\.[cm]?[jt]sx?$	(^|[^[:alnum:]_])((describe|it|test|context|suite)\.skip|xit|xdescribe|xtest)[[:space:]]*\(
-WARN	failure_ignored		\|\|[[:space:]]*exit[[:space:]]+0|\|\|[[:space:]]*(true|:)([^[:alnum:]_]|$)|continue-on-error:[[:space:]]*true
+WARN	failure_ignored		\|\|[[:space:]]*exit[[:space:]]+0|continue-on-error:[[:space:]]*true
 WARN	check_disabled		ignoreDuringBuilds|skipLibCheck["']?[[:space:]]*:[[:space:]]*true|--no-verify
 EOF
 )

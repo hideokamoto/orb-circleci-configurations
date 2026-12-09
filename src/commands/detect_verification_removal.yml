@@ -7,7 +7,7 @@ description: >
   glob newly added to a tsconfig `exclude`, `.only` in JS/TS, and a deleted
   test file whose source file is still present (renames are not deletions).
   Warning-only rules (reported, never failing): eslint-disable, @ts-ignore,
-  @ts-nocheck, @ts-expect-error, `.skip` / `xit`, other `|| true` and
+  @ts-nocheck, @ts-expect-error, `.skip` / `xit`,
   `|| exit 0`, `continue-on-error: true`, `ignoreDuringBuilds`,
   `skipLibCheck: true`, `--no-verify`. Writes a JSON report of blocked and
   warning findings to `report_path`.

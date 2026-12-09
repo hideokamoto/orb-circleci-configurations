@@ -159,11 +159,23 @@ commit_all() {
     [[ "$output" == *"[test_failure_ignored] .circleci/config.yml:4"* ]]
 }
 
-@test "|| true on a non-test command only warns" {
+@test "|| true on a non-test command passes without a warning" {
     write_file .circleci/config.yml 'jobs:
   build:
     steps:
       - run: git fetch origin main || true'
+    commit_all "ci"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+    [ "$(jq '.warnings | length' "$PARAM_REPORT_PATH")" -eq 0 ]
+}
+
+@test "|| exit 0 only warns" {
+    write_file .circleci/config.yml 'jobs:
+  test:
+    steps:
+      - run: ./scripts/check.sh || exit 0'
     commit_all "ci"
 
     run bash "$SCRIPT"
