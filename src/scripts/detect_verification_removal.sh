@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Fails the job when the diff between the default branch and HEAD removes a
-# verification step: a build that ignores errors, a test run that passes with
+# Fails the job when the diff between the remote's default branch and HEAD
+# removes a verification step: a build that ignores errors, a test run that passes with
 # no tests or never fails, test files dropped from tsconfig, focused tests
 # (.only), or test files deleted while their source stays. Exception paths
 # come from PARAM_ALLOW; any change to this guard's own invocation in
 # PARAM_SELF_CONFIG_FILES fails the job too, so an exception cannot be added
 # in the same pull request it excuses.
 #
-# Fail-closed: when the base revision cannot be resolved the job fails, since
-# a guard that silently passes is itself a removed verification step.
+# The default branch is read from origin, never from a parameter: the config
+# that passes parameters is under review itself, so it could point the guard
+# at its own branch and skip the check.
+#
+# Fail-closed: when the default branch or the base revision cannot be
+# resolved the job fails, since a guard that silently passes is itself a
+# removed verification step.
 
 CIRCLECI_CLI="${CIRCLECI_CLI:-/usr/bin/circleci}"
 
@@ -79,17 +84,17 @@ record() {
     fi
 }
 
-# Prints the base revision: PARAM_BASE_REVISION when set, otherwise the
-# merge-base of HEAD and origin/<default branch>. Prints nothing when it
+# Prints the branch origin's HEAD points at, or nothing when it cannot be
+# resolved.
+remote_default_branch() {
+    git ls-remote --symref origin HEAD 2>/dev/null \
+        | awk -F'\t' '$2 == "HEAD" && sub(/^ref: refs\/heads\//, "", $1) { print $1; exit }' || true
+}
+
+# Prints the merge-base of HEAD and origin/<branch $1>, or nothing when it
 # cannot be resolved.
 resolve_base() {
-    local explicit branch base
-    explicit="$(subst "${PARAM_BASE_REVISION}")"
-    if [ -n "$explicit" ]; then
-        git rev-parse --verify --quiet "${explicit}^{commit}" || true
-        return 0
-    fi
-    branch="$(subst "${PARAM_DEFAULT_BRANCH}")"
+    local branch="$1" base
     git fetch --quiet origin "+refs/heads/${branch}:refs/remotes/origin/${branch}" 2>/dev/null || true
     base="$(git merge-base HEAD "origin/${branch}" 2>/dev/null || true)"
     if [ -z "$base" ] && [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = true ]; then
@@ -268,17 +273,23 @@ print_findings() {
 main() {
     local report branch
     report="$(subst "${PARAM_REPORT_PATH}")"
-    branch="$(subst "${PARAM_DEFAULT_BRANCH}")"
     HEAD="$(git rev-parse HEAD)"
     BASE=""
 
-    if [ -z "$(subst "${PARAM_BASE_REVISION}")" ] && [ "${CIRCLE_BRANCH:-}" = "$branch" ]; then
+    branch="$(remote_default_branch)"
+    if [ -z "$branch" ]; then
+        echo "Could not resolve origin's default branch. Failing closed." >&2
+        write_report "$report" base_unresolved
+        return 1
+    fi
+
+    if [ "${CIRCLE_BRANCH:-}" = "$branch" ]; then
         echo "On the default branch (${branch}); changes were checked on their pull request branch."
         write_report "$report" skipped_default_branch
         return 0
     fi
 
-    BASE="$(resolve_base)"
+    BASE="$(resolve_base "$branch")"
     if [ -z "$BASE" ]; then
         echo "Could not resolve the base revision (default branch: ${branch}). Failing closed." >&2
         write_report "$report" base_unresolved

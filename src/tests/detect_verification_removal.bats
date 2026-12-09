@@ -22,7 +22,7 @@ EOF
     chmod +x "$CIRCLECI_CLI"
 
     ORIGIN="$TEST_DIR/origin.git"
-    git init --quiet --bare "$ORIGIN"
+    git init --quiet --bare --initial-branch=main "$ORIGIN"
     REPO="$TEST_DIR/repo"
     git clone --quiet "$ORIGIN" "$REPO" 2>/dev/null
     cd "$REPO"
@@ -46,8 +46,6 @@ EOF
     export TEST_DIR CIRCLECI_CLI
     export CIRCLE_BRANCH="feature"
     export CIRCLE_PROJECT_REPONAME="my-lib"
-    export PARAM_DEFAULT_BRANCH="main"
-    export PARAM_BASE_REVISION=""
     export PARAM_ALLOW=""
     export PARAM_SELF_CONFIG_FILES=".circleci/config.yml"
     export PARAM_SELF_JOB_PATTERN="verification_guard"
@@ -411,8 +409,25 @@ export const foo = 1;'
     [ "$(jq -r .status "$PARAM_REPORT_PATH")" = skipped_default_branch ]
 }
 
-@test "an unresolvable base fails closed" {
-    export PARAM_DEFAULT_BRANCH="does-not-exist"
+@test "the default branch comes from origin's HEAD, not from main" {
+    git push --quiet origin main:trunk
+    git -C "$ORIGIN" symbolic-ref HEAD refs/heads/trunk
+    write_file next.config.js 'module.exports = { typescript: { ignoreBuildErrors: true } };'
+    commit_all "ignore build errors"
+
+    export CIRCLE_BRANCH="main"
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[ignore_build_errors] next.config.js:1"* ]]
+
+    export CIRCLE_BRANCH="trunk"
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+    [ "$(jq -r .status "$PARAM_REPORT_PATH")" = skipped_default_branch ]
+}
+
+@test "an origin HEAD that names no branch fails closed" {
+    git -C "$ORIGIN" symbolic-ref HEAD refs/heads/does-not-exist
 
     run bash "$SCRIPT"
     [ "$status" -eq 1 ]
@@ -420,14 +435,33 @@ export const foo = 1;'
     [ "$(jq -r .status "$PARAM_REPORT_PATH")" = base_unresolved ]
 }
 
-@test "an explicit base_revision is used instead of the merge-base" {
-    write_file next.config.js 'module.exports = { typescript: { ignoreBuildErrors: true } };'
-    commit_all "ignore build errors"
-    BEFORE_BAD="$(git rev-parse HEAD)"
-    write_file src/foo.ts 'export const foo = 3;'
-    commit_all "later change"
-    export PARAM_BASE_REVISION="$BEFORE_BAD"
+@test "a missing origin fails closed" {
+    git remote remove origin
 
     run bash "$SCRIPT"
-    [ "$status" -eq 0 ]
+    [ "$status" -eq 1 ]
+    [ "$(jq -r .status "$PARAM_REPORT_PATH")" = base_unresolved ]
+}
+
+@test "adding a key to the guard invocation fails alongside the removal it hides" {
+    write_file .circleci/config.yml 'workflows:
+  ci:
+    jobs:
+      - configurations/verification_guard
+      - test'
+    commit_all "add guard"
+    git push --quiet origin feature:main
+    write_file .circleci/config.yml 'workflows:
+  ci:
+    jobs:
+      - configurations/verification_guard:
+          default_branch: feature
+      - test'
+    write_file next.config.js 'module.exports = { typescript: { ignoreBuildErrors: true } };'
+    commit_all "point the guard at this branch"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[guard_config_changed] .circleci/config.yml"* ]]
+    [[ "$output" == *"[ignore_build_errors] next.config.js:1"* ]]
 }

@@ -1,6 +1,7 @@
 description: >
   Fail the job when the diff from the default branch to HEAD removes a
-  verification step. Blocking rules, matched on added lines (Markdown and
+  verification step. The default branch is the one origin's HEAD points at;
+  the base is `git merge-base HEAD origin/<default branch>`, fetched first. Blocking rules, matched on added lines (Markdown and
   other docs are ignored): `ignoreBuildErrors: true`, `--passWithNoTests`
   or `passWithNoTests: true` (vitest/jest config, package.json `jest`),
   `|| true` (or `|| :`) on a test runner or package.json test script, a test
@@ -19,25 +20,12 @@ description: >
   job a required status check in branch protection, or run it from a Config
   Source repository the checked-out repository cannot edit.
 
-  Fails closed when the base revision cannot be resolved. On the default
-  branch itself it passes without checking, since changes are checked on
-  their pull request branch.
+  Fails closed when origin's default branch or the base revision cannot be
+  resolved. On the default branch itself it passes without checking, since
+  changes are checked on their pull request branch. Neither the branch nor
+  the base is a parameter: the config under review could otherwise point
+  the guard at its own branch.
 parameters:
-  default_branch:
-    type: string
-    default: main
-    description: >
-      Branch to diff against: the base is `git merge-base HEAD
-      origin/<default_branch>`, fetched first. Also the branch on which the
-      check is skipped.
-  base_revision:
-    type: string
-    default: ""
-    description: >
-      Explicit base revision. Empty (the default) uses the merge-base above.
-      `pipeline.git.base_revision` is not a pull request base (it is the
-      previous build, and is empty on GitHub App pipelines), so do not pass
-      it here.
   allow:
     type: string
     default: ""
@@ -68,8 +56,6 @@ steps:
   - run:
       name: Detect verification removal
       environment:
-        PARAM_DEFAULT_BRANCH: <<parameters.default_branch>>
-        PARAM_BASE_REVISION: <<parameters.base_revision>>
         PARAM_ALLOW: <<parameters.allow>>
         PARAM_SELF_CONFIG_FILES: <<parameters.self_config_files>>
         PARAM_SELF_JOB_PATTERN: <<parameters.self_job_pattern>>

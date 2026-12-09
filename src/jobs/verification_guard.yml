@@ -12,10 +12,6 @@ parameters:
     type: string
     default: small
     description: Resource class of the guard container.
-  default_branch:
-    type: string
-    default: main
-    description: Passed to `detect_verification_removal`.
   allow:
     type: string
     default: ""
@@ -31,7 +27,6 @@ parameters:
 steps:
   - checkout
   - detect_verification_removal:
-      default_branch: <<parameters.default_branch>>
       allow: <<parameters.allow>>
       self_config_files: <<parameters.self_config_files>>
       self_job_pattern: <<parameters.self_job_pattern>>
