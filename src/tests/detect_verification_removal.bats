@@ -224,6 +224,35 @@ commit_all() {
     [[ "$output" == *"[focused_test] src/foo.test.ts:1"* ]]
 }
 
+@test ".only.each in a test file fails" {
+    write_file src/foo.test.ts 'test.only.each([[1], [2]])("foo %i", (n) => {});'
+    commit_all "focus each"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[focused_test] src/foo.test.ts:1"* ]]
+}
+
+@test ".only.each with a template table fails" {
+    write_file src/foo.test.ts 'describe.only.each`
+  n
+  ${1}
+`("foo $n", ({ n }) => {});'
+    commit_all "focus each table"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[focused_test] src/foo.test.ts:1"* ]]
+}
+
+@test "test.each without .only passes" {
+    write_file src/foo.test.ts 'test.each([[1], [2]])("foo %i", (n) => {});'
+    commit_all "each"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+}
+
 @test ".skip only warns" {
     write_file src/foo.test.ts 'it.skip("foo", () => {});'
     commit_all "skip"
