@@ -241,8 +241,10 @@ jobs:
   # Exercises detect_verification_removal through the real orb parameter
   # pipeline against a local git fixture (its own bare "origin", never a real
   # remote): a feature branch with an ordinary change must pass and write a
-  # "passed" report. The blocking rules are covered by BATS; a blocked run
-  # fails the step, so it cannot be asserted from inside this job.
+  # "passed" report. CIRCLE_BRANCH is set to the fixture's branch, since on
+  # the release pipeline it is main, which the guard skips. The blocking
+  # rules are covered by BATS; a blocked run fails the step, so it cannot be
+  # asserted from inside this job.
   test_detect_verification_removal:
     executor: configurations/base_pinned
     working_directory: /tmp/verification-guard-fixture
@@ -251,7 +253,7 @@ jobs:
           name: Build a local git fixture with a feature branch
           command: |
             REMOTE_DIR="$(mktemp -d)"
-            git init --quiet --bare "$REMOTE_DIR"
+            git init --quiet --bare --initial-branch=main "$REMOTE_DIR"
             git init --quiet -b main .
             git config user.email "test@example.com"
             git config user.name "Test"
@@ -265,6 +267,7 @@ jobs:
             git checkout --quiet -b feature
             echo 'export const foo = 2;' > src/foo.ts
             git commit --quiet -am "change"
+            echo 'export CIRCLE_BRANCH=feature' >> "$BASH_ENV"
       - configurations/detect_verification_removal:
           report_path: /tmp/verification-guard-report/report.json
       - run:
