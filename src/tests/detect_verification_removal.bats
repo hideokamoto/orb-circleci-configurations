@@ -283,6 +283,39 @@ commit_all() {
     [ "$status" -eq 0 ]
 }
 
+@test "a nested exclude before the top-level one is not read as the top-level array" {
+    write_file tsconfig.json '{
+  "typeAcquisition": { "exclude": ["jquery"] },
+  "include": ["src"],
+  "exclude": [
+    "node_modules",
+    "**/*.test.ts"
+  ]
+}'
+    commit_all "exclude tests after typeAcquisition"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[tsconfig_test_exclude] tsconfig.json:6: exclude: **/*.test.ts"* ]]
+}
+
+@test "a large tsconfig is read to the end after the exclude array" {
+    local files
+    files="$(for i in $(seq 1 20000); do printf '    "src/generated/module_%05d.ts",\n' "$i"; done)"
+    write_file tsconfig.json "{
+  \"exclude\": [\"**/*.test.ts\"],
+  \"files\": [
+${files}
+    \"src/index.ts\"
+  ]
+}"
+    commit_all "exclude tests in a large tsconfig"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[tsconfig_test_exclude] tsconfig.json:2: exclude: **/*.test.ts"* ]]
+}
+
 @test "adding tests to tsconfig include passes" {
     write_file tsconfig.json '{
   "include": ["src", "test"],

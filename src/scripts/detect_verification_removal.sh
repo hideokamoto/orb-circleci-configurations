@@ -160,19 +160,22 @@ check_added_lines() {
     done < <(added_lines)
 }
 
-# Prints the quoted entries of the first "exclude" array in the JSONC text on
-# stdin, one per line (without quotes, escapes kept as written).
+# Prints the quoted entries of the top-level "exclude" array in the JSONC text
+# on stdin, one per line (without quotes, escapes kept as written).
 #
 # A character scanner tokenizes the text, so no comment or string content can
 # be read as structure. It tracks three states: inside a string (backslash
 # escapes included), inside a // line comment, inside a /* */ block comment.
 # Only outside comments and strings does it recognise the key, a string token
-# whose content is exactly "exclude" followed by ":" then "[", skipping
-# whitespace and comments between them. So a commented-out array is ignored,
-# and a string value of "exclude" is not the key. Inside the array every
-# string token is an entry, so // /* ] and [ within one are plain text.
+# whose content is exactly "exclude" at object depth 1, followed by ":" then
+# "[", skipping whitespace and comments between them. So a commented-out
+# array, a string value of "exclude" and a nested key such as
+# typeAcquisition.exclude are not the key. Inside the array every string token
+# is an entry, so // /* ] and [ within one are plain text. After the array the
+# rest of stdin is still read, so the writer upstream never gets SIGPIPE.
 exclude_entries() {
     awk '
+        finished { next }
         {
             n = length($0)
             for (i = 1; i <= n; i++) {
@@ -186,7 +189,7 @@ exclude_entries() {
                     else if (c == "\"") {
                         instr = 0
                         if (inarr) print cur
-                        else want = (cur == "exclude") ? 1 : 0
+                        else want = (cur == "exclude" && obj == 1) ? 1 : 0
                     }
                     else { cur = cur c }
                     continue
@@ -200,10 +203,12 @@ exclude_entries() {
                 if (c == "\"") { instr = 1; cur = ""; continue }
                 if (inarr) {
                     if (c == "[") depth++
-                    else if (c == "]" && --depth == 0) exit
+                    else if (c == "]" && --depth == 0) { finished = 1; break }
                     continue
                 }
                 if (c == " " || c == "\t" || c == "\r") continue
+                if (c == "{") obj++
+                else if (c == "}") obj--
                 if (want == 1 && c == ":") want = 2
                 else if (want == 2 && c == "[") { inarr = 1; depth = 1 }
                 else want = 0
