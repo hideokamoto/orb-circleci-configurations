@@ -47,8 +47,6 @@ EOF
     export CIRCLE_BRANCH="feature"
     export CIRCLE_PROJECT_REPONAME="my-lib"
     export PARAM_ALLOW=""
-    export PARAM_SELF_CONFIG_FILES=".circleci/config.yml"
-    export PARAM_SELF_JOB_PATTERN="verification_guard"
     export PARAM_REPORT_PATH="$TEST_DIR/report/report.json"
 }
 
@@ -348,6 +346,43 @@ export const foo = 1;'
     jobs:
       - test'
     commit_all "remove guard"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[guard_config_changed] .circleci/config.yml"* ]]
+}
+
+@test "changing the guard in another .circleci file fails" {
+    write_file .circleci/other.yml 'workflows:
+  ci:
+    jobs:
+      - configurations/verification_guard
+      - test'
+    commit_all "add guard"
+    git push --quiet origin feature:main
+    write_file .circleci/other.yml 'workflows:
+  ci:
+    jobs:
+      - configurations/verification_guard:
+          allow: next.config.js
+      - test'
+    commit_all "allow"
+
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[guard_config_changed] .circleci/other.yml"* ]]
+}
+
+@test "moving the guard's config file away fails" {
+    write_file .circleci/config.yml 'workflows:
+  ci:
+    jobs:
+      - configurations/verification_guard
+      - test'
+    commit_all "add guard"
+    git push --quiet origin feature:main
+    git mv .circleci/config.yml .circleci/unused.yml
+    commit_all "move config"
 
     run bash "$SCRIPT"
     [ "$status" -eq 1 ]

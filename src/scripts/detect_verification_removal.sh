@@ -5,9 +5,9 @@ set -euo pipefail
 # removes a verification step: a build that ignores errors, a test run that passes with
 # no tests or never fails, test files dropped from tsconfig, focused tests
 # (.only), or test files deleted while their source stays. Exception paths
-# come from PARAM_ALLOW; any change to this guard's own invocation in
-# PARAM_SELF_CONFIG_FILES fails the job too, so an exception cannot be added
-# in the same pull request it excuses.
+# come from PARAM_ALLOW; any change to this guard's own invocation in a
+# .circleci YAML file fails the job too, so an exception cannot be added in
+# the same pull request it excuses.
 #
 # The default branch is read from origin, never from a parameter: the config
 # that passes parameters is under review itself, so it could point the guard
@@ -22,6 +22,8 @@ CIRCLECI_CLI="${CIRCLECI_CLI:-/usr/bin/circleci}"
 DOC_FILE_ERE='\.(md|mdx|markdown|rst|txt)$'
 TSCONFIG_ERE='(^|/)tsconfig[^/]*\.json$'
 TEST_ENTRY_ERE='(test|spec|__tests__)'
+SELF_CONFIG_ERE='^\.circleci/.*\.ya?ml$'
+SELF_BLOCK_ERE='verification_guard|detect_verification_removal'
 DELETED_TEST_ERE='[._](test|spec)\.[cm]?[jt]sx?$|_test\.go$|(^|/)test_[^/]*\.py$'
 
 # Line rules, checked against every line added outside doc files. Rows are
@@ -231,18 +233,21 @@ guard_block() {
     '
 }
 
+# Compares the guard's blocks in every .circleci YAML file the diff touches.
+# Renames are listed as a deletion plus an addition, so moving the guard out
+# of a file counts as removing it there.
 check_self_config() {
-    local file pattern before after
-    pattern="$(subst "${PARAM_SELF_JOB_PATTERN}")"
-    for file in $(subst "${PARAM_SELF_CONFIG_FILES}"); do
-        before="$({ git show "${BASE}:${file}" 2>/dev/null || true; } | guard_block "$pattern")"
-        after="$({ git show "${HEAD}:${file}" 2>/dev/null || true; } | guard_block "$pattern")"
+    local file before after
+    while IFS= read -r file; do
+        [[ "$file" =~ $SELF_CONFIG_ERE ]] || continue
+        before="$({ git show "${BASE}:${file}" 2>/dev/null || true; } | guard_block "$SELF_BLOCK_ERE")"
+        after="$({ git show "${HEAD}:${file}" 2>/dev/null || true; } | guard_block "$SELF_BLOCK_ERE")"
         [ "$before" = "$after" ] && continue
         if [ -z "$before" ] && ! grep -qE '^[[:space:]]*allow:' <<< "$after"; then
             continue
         fi
-        record BLOCK guard_config_changed "$file" "" "the ${pattern} invocation (or its allow list) changed"
-    done
+        record BLOCK guard_config_changed "$file" "" "the verification guard invocation changed or was removed"
+    done < <(git -c core.quotePath=false diff --name-only --no-renames "$BASE" "$HEAD")
 }
 
 write_report() {
