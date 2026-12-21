@@ -5,7 +5,7 @@ orbs:
   orb-tools: circleci/orb-tools@12.3.3
   # The orb definition is intentionally not included here. It will be injected into the pipeline.
   configurations: {}
-  node: circleci/node@7.2.1
+  node: circleci/node@7.3.0
 
 # This continuation is the single definition of the orb's integration test
 # jobs. The ci pipeline (pull request events only) runs it as-is and ends in
