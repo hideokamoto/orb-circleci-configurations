@@ -30,6 +30,9 @@ is_true() {
 # Args: $1 - the string to encode.
 # Outputs: the encoded string on stdout.
 urlencode() {
+    # Iterate bytes, not UTF-8 characters: each byte of a multibyte character
+    # needs its own percent escape.
+    local LC_ALL=C
     local input="${1}"
     local output=""
     local char

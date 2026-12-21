@@ -80,6 +80,12 @@ ref_exists() {
   awk -F '\t' -v tag="${name}" '$1 == tag { found=1 } END { exit !found }' "${state}/refs.tsv"
 }
 
+urldecode() {
+  local input="$1"
+  input="${input//%/\\x}"
+  printf '%b' "${input}"
+}
+
 case "${endpoint}" in
   repos/owner/repo/tags)
     if [ "${paginate}" -eq 1 ]; then
@@ -89,7 +95,7 @@ case "${endpoint}" in
     fi
     ;;
   repos/owner/repo/git/ref/tags/*)
-    tag="${endpoint##*/}"
+    tag="$(urldecode "${endpoint##*/}")"
     if ! awk -F '\t' -v tag="${tag}" '$1 == tag { print $2 "\t" $3; found=1 } END { exit !found }' "${state}/refs.tsv"; then
       echo "gh-stub: ref not found: ${tag}" >&2
       exit 1
@@ -415,6 +421,19 @@ assert_remote_lightweight_tag() {
   [[ "$output" == *"already has deploy tag ${old_tag}"* ]]
   assert_no_post
   grep -q -- '--paginate repos/owner/repo/tags' "${FAKE_GH_STATE}/calls.log"
+}
+
+@test "looks up an existing UTF-8 tag with byte-wise URL encoding" {
+  export PARAM_DATE_FORMAT="deploy-日本"
+  export PARAM_SHA_LENGTH="7"
+  export PARAM_REUSE_EXISTING_TAG="0"
+  expected_tag="deploy-日本-${CIRCLE_SHA1:0:7}"
+  add_lightweight_tag "${expected_tag}" "${CIRCLE_SHA1}"
+
+  run push_deploy_tag
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already exists on remote, skipping"* ]]
+  assert_no_post
 }
 
 @test "fails when CircleCI repository coordinates are missing" {
