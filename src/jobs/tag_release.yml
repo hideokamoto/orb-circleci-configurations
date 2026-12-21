@@ -1,5 +1,5 @@
 description: >
-  Push the date-stamped deploy tag ("YYYY.MM.DD-<sha7>" by default) for the
+  Create the date-stamped deploy tag ("YYYY.MM.DD-<sha7>" by default) for the
   current commit after a successful production deploy. Ported from the
   `tag-release` job of hideokamoto/circleci-configurations'
   workflows/deployment/cloudflare-workers.yaml, aws-cdk.yaml and
@@ -9,7 +9,7 @@ description: >
   Steps: checkout, skip_unless_changed (halts as a success when every changed
   path matches skip_pattern, by default agent-skill files under `.claude/`
   and Markdown; the base revision falls back to the most recent deploy tag
-  when base_revision is empty), gh/setup (git push authentication with the
+  when base_revision is empty), gh/setup (GitHub API authentication with the
   GitHub token), then push_deploy_tag. push_deploy_tag skips when the exact
   tag already exists, and by default also when the commit already has a
   deploy tag from an earlier day (hideokamoto/circleci-configurations#94).
@@ -94,7 +94,7 @@ parameters:
     type: boolean
     default: true
     description: >
-      Do not push a new tag when the commit already has a deploy tag on the
+      Do not create a new tag when the commit already has a deploy tag on the
       remote (hideokamoto/circleci-configurations#94). Set to false to push a
       new dated tag on every day the job runs, as the pre-orb templates did.
   deploy_tag_glob:

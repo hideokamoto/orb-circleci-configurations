@@ -367,49 +367,142 @@ jobs:
             echo "resolve_deploy_tag did not halt although no tag matched (halt_if_missing defaults to true)"
             exit 1
   test_push_deploy_tag:
-    # Exercises the push_deploy_tag command against a throwaway local bare
-    # git remote (never a real upstream), covering both the "no tag yet"
-    # create path and the "tag already exists" skip path in one job.
+    # Exercises the push_deploy_tag command against a filesystem-backed
+    # `gh api` stub (never GitHub), covering both the "no tag yet" create
+    # path and the "tag already exists" skip path in one job.
     executor: configurations/base_pinned
     working_directory: /tmp/push_deploy_tag_test
     steps:
-      - run:
-          name: Set up a local bare remote and seed a commit
+      - &install_gh_api_stub
+        run:
+          name: Install a filesystem-backed gh api stub
           command: |
             set -euo pipefail
-            git init --bare /tmp/push_deploy_tag_remote.git
-            git clone /tmp/push_deploy_tag_remote.git .
-            git config user.email "orb-test@example.com"
-            git config user.name "Orb Test"
-            git commit --allow-empty -m "seed commit"
-            git push origin HEAD:main
-            echo "export CIRCLE_SHA1=$(git rev-parse HEAD)" >> "$BASH_ENV"
-            # Fix the tag's date once for the whole job. Re-evaluating
-            # "date -u" in each step would make the job flaky across a UTC
-            # midnight: the verify step could look for a different date than
-            # the command used, and the second run could create a new tag
-            # instead of exercising the skip path. date_format below is the
-            # env var reference, which the command expands via
-            # "circleci env subst" into a literal (no % specifiers) date.
-            echo "export FIXTURE_DATE=$(date -u +%Y.%m.%d)" >> "$BASH_ENV"
+            rm -rf /tmp/gh-api-state /tmp/gh-api-stub-bin
+            mkdir -p /tmp/gh-api-state /tmp/gh-api-stub-bin
+            touch /tmp/gh-api-state/refs.tsv /tmp/gh-api-state/taglist.tsv /tmp/gh-api-state/calls.log
+            cat > /tmp/gh-api-stub-bin/gh \<<'GHSTUB'
+            #!/usr/bin/env bash
+            set -euo pipefail
+
+            state=/tmp/gh-api-state
+            printf '%s\n' "$*" >> "${state}/calls.log"
+
+            if [ "${1:-}" != "api" ]; then
+              echo "gh-stub: unsupported invocation: $*" >&2
+              exit 1
+            fi
+            shift
+
+            endpoint=""
+            method="GET"
+            paginate=0
+            fields=()
+            while [ "$#" -gt 0 ]; do
+              case "$1" in
+                --paginate)
+                  paginate=1
+                  shift
+                  ;;
+                --jq)
+                  shift 2
+                  ;;
+                -X | --method)
+                  method="$2"
+                  shift 2
+                  ;;
+                -f | --field)
+                  fields+=("$2")
+                  shift 2
+                  ;;
+                *)
+                  if [ -z "${endpoint}" ]; then
+                    endpoint="$1"
+                  fi
+                  shift
+                  ;;
+              esac
+            done
+
+            add_lightweight_ref() {
+              local name="$1"
+              local sha="$2"
+              printf '%s\tcommit\t%s\n' "${name}" "${sha}" >> "${state}/refs.tsv"
+              printf '%s\t%s\n' "${name}" "${sha}" >> "${state}/taglist.tsv"
+            }
+
+            case "${endpoint}" in
+              repos/owner/repo/tags)
+                if [ "${paginate}" -eq 1 ]; then
+                  cat "${state}/taglist.tsv"
+                else
+                  head -n 100 "${state}/taglist.tsv"
+                fi
+                ;;
+              repos/owner/repo/git/ref/tags/*)
+                tag="${endpoint##*/}"
+                if ! awk -F '\t' -v tag="${tag}" '$1 == tag { print $2 "\t" $3; found=1 } END { exit !found }' "${state}/refs.tsv"; then
+                  echo "gh-stub: ref not found: ${tag}" >&2
+                  exit 1
+                fi
+                ;;
+              repos/owner/repo/git/refs)
+                if [ "${method}" != "POST" ]; then
+                  echo "gh-stub: git/refs requires POST" >&2
+                  exit 1
+                fi
+                ref=""
+                sha=""
+                for field in "${fields[@]}"; do
+                  case "${field}" in
+                    ref=*) ref="${field#ref=}" ;;
+                    sha=*) sha="${field#sha=}" ;;
+                  esac
+                done
+                tag="${ref#refs/tags/}"
+                if [ -z "${tag}" ] || [ -z "${sha}" ]; then
+                  echo "gh-stub: POST git/refs missing ref or sha" >&2
+                  exit 1
+                fi
+                if awk -F '\t' -v tag="${tag}" '$1 == tag { found=1 } END { exit !found }' "${state}/refs.tsv"; then
+                  echo "gh-stub: reference already exists" >&2
+                  exit 22
+                fi
+                add_lightweight_ref "${tag}" "${sha}"
+                printf '{"ref":"refs/tags/%s"}\n' "${tag}"
+                ;;
+              *)
+                echo "gh-stub: unsupported endpoint: ${endpoint}" >&2
+                exit 1
+                ;;
+            esac
+            GHSTUB
+            chmod +x /tmp/gh-api-stub-bin/gh
+            {
+              echo 'export GH_CLI=/tmp/gh-api-stub-bin/gh'
+              echo 'export CIRCLE_PROJECT_USERNAME=owner'
+              echo 'export CIRCLE_PROJECT_REPONAME=repo'
+              echo 'export CIRCLE_SHA1=0123456789abcdef0123456789abcdef01234567'
+            } >> "$BASH_ENV"
       - configurations/push_deploy_tag:
-          date_format: "${FIXTURE_DATE}"
+          date_format: "2099.01.02"
           sha_length: 7
       - run:
-          name: Verify the tag was created and pushed to the local remote
+          name: Verify the tag ref was created through the API stub
           command: |
             set -euo pipefail
-            TAG="${FIXTURE_DATE}-${CIRCLE_SHA1:0:7}"
-            git ls-remote --tags origin "$TAG" | grep -q "$TAG"
+            TAG="2099.01.02-${CIRCLE_SHA1:0:7}"
+            awk -F '\t' -v tag="$TAG" -v sha="$CIRCLE_SHA1" \
+              '$1 == tag && $2 == "commit" && $3 == sha { found=1 } END { exit !found }' \
+              /tmp/gh-api-state/refs.tsv
       - configurations/push_deploy_tag:
-          date_format: "${FIXTURE_DATE}"
+          date_format: "2099.01.02"
           sha_length: 7
       - run:
-          name: Verify a second run hits the skip path without erroring
+          name: Verify a second run hits the skip path without another create call
           command: |
             set -euo pipefail
-            TAG="${FIXTURE_DATE}-${CIRCLE_SHA1:0:7}"
-            COUNT="$(git ls-remote --tags origin | grep -c "$TAG")"
+            COUNT="$(grep -c 'repos/owner/repo/git/refs' /tmp/gh-api-state/calls.log || true)"
             [ "$COUNT" -eq 1 ]
   test_cdk_synth:
     # No checkout: this job only exercises the command against a throwaway
@@ -524,19 +617,20 @@ workflows:
           filters: *filters
       - test_push_deploy_tag:
           filters: *filters
-      # Runs the tag_release job end to end against a throwaway local bare
-      # remote (never this repo's real origin): checkout is off and pre-steps
-      # create the repository, so the tag push goes to /tmp. GITHUB_TOKEN is
-      # a dummy because gh/setup only needs a value to configure git; nothing
-      # talks to GitHub with it. post-steps then check the tag exists, and
-      # that a later "day" (another date_format) does not add a second deploy
-      # tag to the same commit (hideokamoto/circleci-configurations#94).
+      # Runs the tag_release job end to end. The local bare remote only gives
+      # skip_unless_changed a deterministic git diff; tag creation goes to the
+      # filesystem-backed gh api stub installed above, never GitHub.
+      # GITHUB_TOKEN is a dummy because gh/setup only needs a value. Post-steps
+      # check the tag exists and that a later "day" (another date_format) does
+      # not add a second deploy tag to the same commit
+      # (hideokamoto/circleci-configurations#94).
       - configurations/tag_release:
           name: test_tag_release
           checkout: false
           pre-steps:
+            - *install_gh_api_stub
             - run:
-                name: Set up a local bare remote and a commit to tag
+                name: Set up a local bare remote and a commit for the skip check
                 command: |
                   set -euo pipefail
                   git init --quiet --bare /tmp/tag_release_remote.git
@@ -554,11 +648,13 @@ workflows:
                   } >> "$BASH_ENV"
           post-steps:
             - run:
-                name: Check the deploy tag was pushed to the local remote
+                name: Check the deploy tag was created through the API stub
                 command: |
                   set -euo pipefail
                   tag="$(date -u +%Y.%m.%d)-${CIRCLE_SHA1:0:7}"
-                  git ls-remote --tags origin "refs/tags/${tag}" | grep -q "refs/tags/${tag}$"
+                  awk -F '\t' -v tag="$tag" -v sha="$CIRCLE_SHA1" \
+                    '$1 == tag && $2 == "commit" && $3 == sha { found=1 } END { exit !found }' \
+                    /tmp/gh-api-state/refs.tsv
                   echo "found ${tag}"
             - configurations/push_deploy_tag:
                 date_format: "1999.%m.%d"
@@ -566,9 +662,9 @@ workflows:
                 name: Check a later rerun did not add a second deploy tag
                 command: |
                   set -euo pipefail
-                  if git ls-remote --tags origin | grep -q "refs/tags/1999\."; then
-                    echo "A second deploy tag was pushed for the same commit" >&2
-                    git ls-remote --tags origin >&2
+                  if awk -F '\t' '$1 ~ /^1999\./ { found=1 } END { exit !found }' /tmp/gh-api-state/refs.tsv; then
+                    echo "A second deploy tag was created for the same commit" >&2
+                    cat /tmp/gh-api-state/refs.tsv >&2
                     exit 1
                   fi
                   echo "no second deploy tag"

@@ -1,85 +1,153 @@
 #!/usr/bin/env bats
-# Unit tests for scripts/push_deploy_tag.sh: pushes a date-stamped release
-# tag ("<date_format>-<short-sha>") to the "origin" remote, and skips
-# without erroring when a tag with that exact name already exists there.
+# Unit tests for scripts/push_deploy_tag.sh: creates a date-stamped release
+# tag ("<date_format>-<short-sha>") through the GitHub API, and skips without
+# erroring when an equivalent tag already exists.
 #
-# Exercises the sourced push_deploy_tag() function against a throwaway
-# local git remote (a "git init --bare" repo under a temp dir) so the
-# tests never touch a real upstream or require network access. The
-# `circleci` CLI is likewise stubbed via CIRCLECI_CLI (see setup()) rather
-# than depending on a real install.
+# The tests use a filesystem-backed `gh` stub. The stub models the parts of
+# `gh api` that the script depends on, including the fact that the repository
+# tags endpoint returns at most 100 items unless `--paginate` is used. No
+# test talks to GitHub or needs git push credentials.
 
-# setup
-#
-# bats-core hook run automatically before each @test in this file. Builds
-# a throwaway local bare git remote plus a working clone seeded with one
-# empty commit, exports CIRCLE_SHA1 to that commit's SHA, points
-# CIRCLECI_CLI at a local stub (cimg/base only guarantees `circleci` at
-# /usr/bin/circleci, which this sandbox does not have, and the stub also
-# avoids depending on the real CLI's behavior), and sources
-# push_deploy_tag.sh so its push_deploy_tag() function is directly
-# callable from the test body (sourcing, rather than executing, keeps
-# main() from auto-running, per the script's "Will not run if sourced for
-# bats-core tests" guard).
-# Arguments:
-#   None (invoked by bats-core with no arguments before every test).
-# Outputs:
-#   None of its own (git/mktemp output is not suppressed but is
-#   incidental).
-# Returns:
-#   0 on success; a non-zero status from any of the git/mktemp setup
-#   commands aborts the test as errored (bats-core does not run `set -e`
-#   over hook bodies, so a failing command here is only caught if it is
-#   the hook's final command or explicitly checked).
-# Side effects:
-#   Creates a temp directory tree (TEST_DIR containing REMOTE_DIR,
-#   WORK_DIR, a throwaway HOME and XDG_CONFIG_HOME, and the CIRCLECI_CLI
-#   stub script), changes the shell's working directory to WORK_DIR, and
-#   exports CIRCLE_SHA1, CIRCLECI_CLI, HOME, XDG_CONFIG_HOME, and
-#   GIT_CONFIG_NOSYSTEM (and unsets GIT_CONFIG_GLOBAL) for the duration of
-#   the test, to isolate git from this machine's real user-level config.
 setup() {
   SCRIPT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)/src/scripts/push_deploy_tag.sh"
 
   TEST_DIR="$(mktemp -d)"
-  REMOTE_DIR="${TEST_DIR}/remote.git"
-  WORK_DIR="${TEST_DIR}/work"
+  FAKE_GH_STATE="${TEST_DIR}/gh-state"
+  mkdir -p "${FAKE_GH_STATE}"
+  touch "${FAKE_GH_STATE}/refs.tsv" "${FAKE_GH_STATE}/objects.tsv" \
+    "${FAKE_GH_STATE}/taglist.tsv" "${FAKE_GH_STATE}/calls.log"
+  export FAKE_GH_STATE
 
-  # Isolate git from this machine's real user-level config for the whole
-  # test: the ambient config in this environment sets push.negotiate=true
-  # and commit.gpgsign=true, neither of which this disposable local-remote
-  # fixture needs, and the former intermittently prints a spurious "push
-  # negotiation failed" warning that has no bearing on these tests.
-  # HOME + GIT_CONFIG_NOSYSTEM alone are not enough: git also reads
-  # $XDG_CONFIG_HOME/git/config (inherited from the real environment if
-  # left unset) and $GIT_CONFIG_GLOBAL (an explicit override, if the real
-  # environment happens to export one), so both are neutralized too.
-  export HOME="${TEST_DIR}/home"
-  mkdir -p "${HOME}"
-  export XDG_CONFIG_HOME="${TEST_DIR}/xdg"
-  mkdir -p "${XDG_CONFIG_HOME}"
-  unset GIT_CONFIG_GLOBAL
-  export GIT_CONFIG_NOSYSTEM=1
+  CIRCLE_SHA1="0123456789abcdef0123456789abcdef01234567"
+  OTHER_SHA="abcdef0123456789abcdef0123456789abcdef01"
+  export CIRCLE_SHA1 OTHER_SHA
+  export CIRCLE_PROJECT_USERNAME="owner"
+  export CIRCLE_PROJECT_REPONAME="repo"
 
-  git init --quiet --bare "${REMOTE_DIR}"
-  git clone --quiet "${REMOTE_DIR}" "${WORK_DIR}"
+  GH_CLI="${TEST_DIR}/gh"
+  cat > "${GH_CLI}" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
 
-  cd "${WORK_DIR}"
-  git config user.email "orb-test@example.com"
-  git config user.name "Orb Test"
-  git commit --quiet --allow-empty -m "seed commit"
-  git push --quiet origin HEAD:main
+state="${FAKE_GH_STATE:?FAKE_GH_STATE is required}"
+printf '%s\n' "$*" >> "${state}/calls.log"
 
-  CIRCLE_SHA1="$(git rev-parse HEAD)"
-  export CIRCLE_SHA1
+if [ "${1:-}" != "api" ]; then
+  echo "gh-stub: unsupported invocation: $*" >&2
+  exit 1
+fi
+shift
+
+endpoint=""
+method="GET"
+paginate=0
+fields=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --paginate)
+      paginate=1
+      shift
+      ;;
+    --jq)
+      shift 2
+      ;;
+    -X | --method)
+      method="$2"
+      shift 2
+      ;;
+    -f | --field)
+      fields+=("$2")
+      shift 2
+      ;;
+    *)
+      if [ -z "${endpoint}" ]; then
+        endpoint="$1"
+      fi
+      shift
+      ;;
+  esac
+done
+
+add_lightweight_ref() {
+  local name="$1"
+  local sha="$2"
+  printf '%s\tcommit\t%s\n' "${name}" "${sha}" >> "${state}/refs.tsv"
+  printf '%s\t%s\n' "${name}" "${sha}" >> "${state}/taglist.tsv"
+}
+
+ref_exists() {
+  local name="$1"
+  awk -F '\t' -v tag="${name}" '$1 == tag { found=1 } END { exit !found }' "${state}/refs.tsv"
+}
+
+case "${endpoint}" in
+  repos/owner/repo/tags)
+    if [ "${paginate}" -eq 1 ]; then
+      cat "${state}/taglist.tsv"
+    else
+      head -n 100 "${state}/taglist.tsv"
+    fi
+    ;;
+  repos/owner/repo/git/ref/tags/*)
+    tag="${endpoint##*/}"
+    if ! awk -F '\t' -v tag="${tag}" '$1 == tag { print $2 "\t" $3; found=1 } END { exit !found }' "${state}/refs.tsv"; then
+      echo "gh-stub: ref not found: ${tag}" >&2
+      exit 1
+    fi
+    ;;
+  repos/owner/repo/git/tags/*)
+    object_sha="${endpoint##*/}"
+    if ! awk -F '\t' -v sha="${object_sha}" '$1 == sha { print $2 "\t" $3; found=1 } END { exit !found }' "${state}/objects.tsv"; then
+      echo "gh-stub: object not found: ${object_sha}" >&2
+      exit 1
+    fi
+    ;;
+  repos/owner/repo/git/refs)
+    if [ "${method}" != "POST" ]; then
+      echo "gh-stub: git/refs requires POST" >&2
+      exit 1
+    fi
+    ref=""
+    sha=""
+    for field in "${fields[@]}"; do
+      case "${field}" in
+        ref=*) ref="${field#ref=}" ;;
+        sha=*) sha="${field#sha=}" ;;
+      esac
+    done
+    tag="${ref#refs/tags/}"
+    if [ -z "${tag}" ] || [ -z "${sha}" ]; then
+      echo "gh-stub: POST git/refs missing ref or sha" >&2
+      exit 1
+    fi
+    if [ "${FAKE_GH_POST_FAIL:-0}" = "1" ]; then
+      echo "gh-stub: simulated API failure" >&2
+      exit 22
+    fi
+    if [ "${FAKE_GH_POST_CONFLICT:-0}" = "1" ]; then
+      add_lightweight_ref "${tag}" "${sha}"
+      echo "gh-stub: simulated concurrent ref creation" >&2
+      exit 22
+    fi
+    if ref_exists "${tag}"; then
+      echo "gh-stub: reference already exists" >&2
+      exit 22
+    fi
+    add_lightweight_ref "${tag}" "${sha}"
+    printf '{"ref":"refs/tags/%s"}\n' "${tag}"
+    ;;
+  *)
+    echo "gh-stub: unsupported endpoint: ${endpoint}" >&2
+    exit 1
+    ;;
+esac
+STUB
+  chmod +x "${GH_CLI}"
+  export GH_CLI
 
   # Stub for the `circleci` CLI: push_deploy_tag.sh only calls
   # `"$CIRCLECI_CLI" env subst <string>`, so the stub only needs to
-  # support that, echoing the string back verbatim (matching real `env
-  # subst` behavior for strings with no "${...}" placeholders, which is
-  # all these tests pass). Stubbing (instead of relying on a real
-  # `circleci` on PATH or at /usr/bin/circleci) keeps the suite runnable
-  # in environments that have neither.
+  # support that, echoing the string back verbatim.
   CIRCLECI_CLI="${TEST_DIR}/circleci-stub"
   cat > "${CIRCLECI_CLI}" <<'STUB'
 #!/usr/bin/env bash
@@ -93,346 +161,269 @@ STUB
   chmod +x "${CIRCLECI_CLI}"
   export CIRCLECI_CLI
 
-  # Sourcing (rather than executing) the script keeps main() from running,
-  # per the "Will not run if sourced for bats-core tests" guard at its tail,
-  # and gives the test direct access to the push_deploy_tag() function.
-  # CIRCLECI_CLI must already be exported above so the script's top-level
-  # `CIRCLECI_CLI="${CIRCLECI_CLI:-/usr/bin/circleci}"` picks up the stub
-  # instead of falling back to its default.
   source "${SCRIPT}"
 }
 
-# teardown
-#
-# bats-core hook run automatically after each @test in this file,
-# regardless of whether the test passed or failed. Returns to a stable
-# working directory and removes the temp directory tree created by
-# setup(), so throwaway git remotes/clones never leak between tests or
-# outlive the run.
-# Arguments:
-#   None (invoked by bats-core with no arguments after every test).
-# Outputs:
-#   None.
-# Returns:
-#   0.
-# Side effects:
-#   Changes the shell's working directory to "/" and recursively deletes
-#   TEST_DIR (and everything under it, including REMOTE_DIR and
-#   WORK_DIR).
 teardown() {
   cd /
   rm -rf "${TEST_DIR}"
 }
 
-@test "creates and pushes a tag when none exists yet on the remote" {
-  export PARAM_DATE_FORMAT="%Y.%m.%d"
+add_lightweight_tag() {
+  local name="$1"
+  local sha="$2"
+  printf '%s\tcommit\t%s\n' "${name}" "${sha}" >> "${FAKE_GH_STATE}/refs.tsv"
+  printf '%s\t%s\n' "${name}" "${sha}" >> "${FAKE_GH_STATE}/taglist.tsv"
+}
+
+add_annotated_tag() {
+  local name="$1"
+  local target_sha="$2"
+  local object_sha="$3"
+  printf '%s\ttag\t%s\n' "${name}" "${object_sha}" >> "${FAKE_GH_STATE}/refs.tsv"
+  printf '%s\tcommit\t%s\n' "${object_sha}" "${target_sha}" >> "${FAKE_GH_STATE}/objects.tsv"
+  printf '%s\t%s\n' "${name}" "${target_sha}" >> "${FAKE_GH_STATE}/taglist.tsv"
+}
+
+post_count() {
+  grep -c 'repos/owner/repo/git/refs' "${FAKE_GH_STATE}/calls.log" || true
+}
+
+assert_no_post() {
+  if grep -q 'repos/owner/repo/git/refs' "${FAKE_GH_STATE}/calls.log"; then
+    echo "expected no POST to git/refs, but calls were:" >&2
+    cat "${FAKE_GH_STATE}/calls.log" >&2
+    return 1
+  fi
+}
+
+assert_remote_lightweight_tag() {
+  local name="$1"
+  local sha="$2"
+  awk -F '\t' -v tag="${name}" -v sha="${sha}" \
+    '$1 == tag && $2 == "commit" && $3 == sha { found=1 } END { exit !found }' \
+    "${FAKE_GH_STATE}/refs.tsv"
+}
+
+@test "creates a tag through the GitHub API when none exists yet" {
+  export PARAM_DATE_FORMAT="2099.01.02"
   export PARAM_SHA_LENGTH="7"
+  export PARAM_REUSE_EXISTING_TAG="1"
 
   run push_deploy_tag
   [ "$status" -eq 0 ]
+  [[ "$output" == *"Created deploy tag 2099.01.02-${CIRCLE_SHA1:0:7}"* ]]
 
-  expected_tag="$(date -u +%Y.%m.%d)-${CIRCLE_SHA1:0:7}"
-  run git ls-remote --tags origin "${expected_tag}"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"${expected_tag}"* ]]
-
-  # the local tag was also created
-  run git tag -l "${expected_tag}"
-  [ "$output" = "${expected_tag}" ]
+  assert_remote_lightweight_tag "2099.01.02-${CIRCLE_SHA1:0:7}" "${CIRCLE_SHA1}"
+  [ "$(post_count)" -eq 1 ]
 }
 
-@test "skips without error when the tag already exists on the remote" {
-  export PARAM_DATE_FORMAT="%Y.%m.%d"
+@test "skips without error when the exact tag already exists" {
+  export PARAM_DATE_FORMAT="2099.01.02"
   export PARAM_SHA_LENGTH="7"
-
-  expected_tag="$(date -u +%Y.%m.%d)-${CIRCLE_SHA1:0:7}"
-  git tag "${expected_tag}"
-  git push --quiet origin "${expected_tag}"
-  git tag -d "${expected_tag}" >/dev/null
+  export PARAM_REUSE_EXISTING_TAG="1"
+  expected_tag="2099.01.02-${CIRCLE_SHA1:0:7}"
+  add_lightweight_tag "${expected_tag}" "${CIRCLE_SHA1}"
 
   run push_deploy_tag
   [ "$status" -eq 0 ]
   [[ "$output" == *"already exists on remote, skipping"* ]]
-
-  # the skip path must not have re-created the tag locally or pushed again
-  run git tag -l "${expected_tag}"
-  [ -z "$output" ]
-
-  run git ls-remote --tags origin
-  count="$(printf '%s\n' "$output" | grep -c "${expected_tag}" || true)"
-  [ "$count" -eq 1 ]
+  assert_no_post
 }
 
 @test "does not treat a similarly-named tag as already existing" {
-  export PARAM_DATE_FORMAT="%Y.%m.%d"
+  export PARAM_DATE_FORMAT="2099.01.02"
   export PARAM_SHA_LENGTH="7"
-
-  expected_tag="$(date -u +%Y.%m.%d)-${CIRCLE_SHA1:0:7}"
-
-  # Only a similarly-named decoy tag exists on the remote —
-  # "refs/tags/${expected_tag}" itself does not. `git ls-remote`'s pattern
-  # matching is tail-anchored at "/" boundaries, so "decoy/${expected_tag}"
-  # (a slash-separated prefix in front of the real tag name) is what
-  # actually reproduces the bug the exact-match fix addresses: before that
-  # fix, `git ls-remote --tags origin "${expected_tag}" | grep -q
-  # "${expected_tag}"` matched "refs/tags/decoy/${expected_tag}" too,
-  # wrongly short-circuiting to the skip path without ever creating or
-  # pushing the real tag. (A plain "${expected_tag}-suffix" decoy, by
-  # contrast, is *not* tail-anchor-matched by an unqualified
-  # "${expected_tag}" pattern in the first place, so it wouldn't have
-  # exercised the old bug at all.)
-  git tag "decoy/${expected_tag}"
-  git push --quiet origin "decoy/${expected_tag}"
-  git tag -d "decoy/${expected_tag}" >/dev/null
+  export PARAM_REUSE_EXISTING_TAG="1"
+  expected_tag="2099.01.02-${CIRCLE_SHA1:0:7}"
+  add_lightweight_tag "decoy/${expected_tag}" "${CIRCLE_SHA1}"
 
   run push_deploy_tag
   [ "$status" -eq 0 ]
-  # must have taken the create path, not the skip path
-  [[ "$output" != *"already exists on remote, skipping"* ]]
 
-  # the real tag now exists on the remote, exactly
-  run git ls-remote --tags --refs origin "refs/tags/${expected_tag}"
-  [ "$status" -eq 0 ]
-  [[ "$output" == "${CIRCLE_SHA1}"$'\t'"refs/tags/${expected_tag}" ]]
-
-  # ...alongside the pre-existing decoy, i.e. nothing was clobbered
-  run git ls-remote --tags origin
-  count="$(printf '%s\n' "$output" | grep -c "${expected_tag}" || true)"
-  [ "$count" -eq 2 ]
+  assert_remote_lightweight_tag "${expected_tag}" "${CIRCLE_SHA1}"
+  assert_remote_lightweight_tag "decoy/${expected_tag}" "${CIRCLE_SHA1}"
 }
 
 @test "honors a custom date_format and sha_length" {
   export PARAM_DATE_FORMAT="%Y-%m-%d"
   export PARAM_SHA_LENGTH="10"
+  export PARAM_REUSE_EXISTING_TAG="1"
 
   run push_deploy_tag
   [ "$status" -eq 0 ]
 
   expected_tag="$(date -u +%Y-%m-%d)-${CIRCLE_SHA1:0:10}"
-  run git ls-remote --tags origin "${expected_tag}"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"${expected_tag}"* ]]
+  assert_remote_lightweight_tag "${expected_tag}" "${CIRCLE_SHA1}"
 }
 
-@test "running twice in a row is idempotent (second run hits the skip path)" {
-  export PARAM_DATE_FORMAT="%Y.%m.%d"
+@test "running twice in a row is idempotent" {
+  export PARAM_DATE_FORMAT="2099.01.02"
   export PARAM_SHA_LENGTH="7"
+  export PARAM_REUSE_EXISTING_TAG="1"
 
   run push_deploy_tag
   [ "$status" -eq 0 ]
-
   run push_deploy_tag
   [ "$status" -eq 0 ]
   [[ "$output" == *"already exists on remote, skipping"* ]]
-
-  expected_tag="$(date -u +%Y.%m.%d)-${CIRCLE_SHA1:0:7}"
-  run git ls-remote --tags origin
-  count="$(printf '%s\n' "$output" | grep -c "${expected_tag}" || true)"
-  [ "$count" -eq 1 ]
+  [ "$(post_count)" -eq 1 ]
 }
 
 @test "rejects a sha_length of 0" {
-  export PARAM_DATE_FORMAT="%Y.%m.%d"
+  export PARAM_DATE_FORMAT="2099.01.02"
   export PARAM_SHA_LENGTH="0"
 
   run push_deploy_tag
   [ "$status" -eq 1 ]
   [[ "$output" == *"sha_length must be an integer between 1 and"* ]]
-
-  # no tag was created or pushed
-  run git tag -l
-  [ -z "$output" ]
-  run git ls-remote --tags origin
-  [ -z "$output" ]
+  assert_no_post
 }
 
 @test "rejects a negative sha_length" {
-  export PARAM_DATE_FORMAT="%Y.%m.%d"
+  export PARAM_DATE_FORMAT="2099.01.02"
   export PARAM_SHA_LENGTH="-1"
 
   run push_deploy_tag
   [ "$status" -eq 1 ]
   [[ "$output" == *"sha_length must be an integer between 1 and"* ]]
-
-  run git tag -l
-  [ -z "$output" ]
-  run git ls-remote --tags origin
-  [ -z "$output" ]
+  assert_no_post
 }
 
-@test "recovers when a concurrent job already pushed the same tag for the same commit" {
-  export PARAM_DATE_FORMAT="%Y.%m.%d"
+@test "recovers when a concurrent job already created the same tag for the same commit" {
+  export PARAM_DATE_FORMAT="2099.01.02"
   export PARAM_SHA_LENGTH="7"
-
-  expected_tag="$(date -u +%Y.%m.%d)-${CIRCLE_SHA1:0:7}"
-
-  # Simulate a second job racing this one against the same commit: it
-  # clones the same origin and pushes the identical tag right as this
-  # test's push_deploy_tag() has already passed its own pre-push
-  # existence check (the race window CodeRabbit flagged) and is about to
-  # push. Note this does NOT rely on git's local push rejecting a
-  # same-name/same-target lightweight tag — a live re-negotiation with
-  # the remote (which every `git push` performs) sees the two as already
-  # equal and reports "Everything up-to-date" rather than a rejection, so
-  # that natural path can't deterministically reproduce a real CI
-  # ref-update race in a sequential test. Instead the shadowed `git`
-  # below forces this job's own `git push origin <tag>` call to return
-  # non-zero regardless, standing in for the compare-and-swap rejection a
-  # real concurrent push can hit — so what's under test is solely
-  # push_deploy_tag()'s recovery path: does it correctly treat "push
-  # failed, but the tag is now on the remote pointing at CIRCLE_SHA1" as
-  # success?
-  OTHER_CLONE="${TEST_DIR}/other-work"
-  # --branch main: the bare remote's own default-branch symref was never
-  # updated to "main" (only the "main" ref itself was created, by
-  # setup()'s `git push origin HEAD:main`), so a plain clone would follow
-  # that stale default and check out nothing.
-  git clone --branch main --quiet "${REMOTE_DIR}" "${OTHER_CLONE}"
-
-  git() {
-    if [ "$1" = "push" ] && [ "$2" = "origin" ] && [ "$3" = "${expected_tag}" ]; then
-      ( cd "${OTHER_CLONE}" && command git tag "${expected_tag}" && command git push --quiet origin "${expected_tag}" ) >/dev/null
-      return 1
-    fi
-    command git "$@"
-  }
+  export PARAM_REUSE_EXISTING_TAG="1"
+  export FAKE_GH_POST_CONFLICT="1"
 
   run push_deploy_tag
-  unset -f git
+  unset FAKE_GH_POST_CONFLICT
+
   [ "$status" -eq 0 ]
   [[ "$output" == *"created concurrently"* ]]
-
-  # the remote ends up with exactly one such tag, pointing at CIRCLE_SHA1
-  run git ls-remote --tags origin "refs/tags/${expected_tag}"
-  [ "$status" -eq 0 ]
-  [[ "$output" == "${CIRCLE_SHA1}"$'\t'"refs/tags/${expected_tag}" ]]
+  assert_remote_lightweight_tag "2099.01.02-${CIRCLE_SHA1:0:7}" "${CIRCLE_SHA1}"
 }
 
-@test "still fails when git push is rejected and the tag is not found on recheck" {
-  export PARAM_DATE_FORMAT="%Y.%m.%d"
+@test "still fails when ref creation is rejected and the tag is not found on recheck" {
+  export PARAM_DATE_FORMAT="2099.01.02"
   export PARAM_SHA_LENGTH="7"
-
-  expected_tag="$(date -u +%Y.%m.%d)-${CIRCLE_SHA1:0:7}"
-
-  # Force every `git push` to fail, and never let the tag actually land on
-  # the remote, so the post-push recheck must find nothing and this must
-  # still fail (not be swallowed as a false "concurrent" success).
-  git() {
-    if [ "$1" = "push" ]; then
-      return 17
-    fi
-    command git "$@"
-  }
+  export PARAM_REUSE_EXISTING_TAG="1"
+  export FAKE_GH_POST_FAIL="1"
 
   run push_deploy_tag
-  unset -f git
-  [ "$status" -eq 17 ]
-  [[ "$output" != *"created concurrently"* ]]
+  unset FAKE_GH_POST_FAIL
 
-  run git ls-remote --tags origin
-  [ -z "$output" ]
+  [ "$status" -eq 22 ]
+  [[ "$output" != *"created concurrently"* ]]
+  ! assert_remote_lightweight_tag "2099.01.02-${CIRCLE_SHA1:0:7}" "${CIRCLE_SHA1}"
 }
 
-# --- Reusing a deploy tag the commit already has (hideokamoto/circleci-configurations#94)
-# A "Rerun workflow from start" on a later day must not push a second
-# date-stamped tag onto a commit that already carries one.
-
 @test "skips when the commit already has a deploy tag from an earlier day (#94)" {
-  export PARAM_DATE_FORMAT="%Y.%m.%d"
+  export PARAM_DATE_FORMAT="2099.01.02"
   export PARAM_SHA_LENGTH="7"
   export PARAM_TAG_REGEX='^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]{7}$'
   export PARAM_REUSE_EXISTING_TAG="1"
   old_tag="2020.01.01-${CIRCLE_SHA1:0:7}"
-  git tag "${old_tag}"
-  git push --quiet origin "${old_tag}"
+  add_lightweight_tag "${old_tag}" "${CIRCLE_SHA1}"
 
   run push_deploy_tag
   [ "$status" -eq 0 ]
   [[ "$output" == *"already has deploy tag ${old_tag}"* ]]
-
-  today_tag="$(date -u +%Y.%m.%d)-${CIRCLE_SHA1:0:7}"
-  run git ls-remote --tags origin "refs/tags/${today_tag}"
-  [ -z "$output" ]
+  assert_no_post
 }
 
 @test "an annotated deploy tag on the commit also counts as existing (#94)" {
-  export PARAM_DATE_FORMAT="%Y.%m.%d"
+  export PARAM_DATE_FORMAT="2099.01.02"
   export PARAM_SHA_LENGTH="7"
   export PARAM_TAG_REGEX='^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]{7}$'
   export PARAM_REUSE_EXISTING_TAG="1"
   old_tag="2020.01.02-${CIRCLE_SHA1:0:7}"
-  git tag -a -m "annotated" "${old_tag}"
-  git push --quiet origin "${old_tag}"
+  add_annotated_tag "${old_tag}" "${CIRCLE_SHA1}" "1111111111111111111111111111111111111111"
 
   run push_deploy_tag
   [ "$status" -eq 0 ]
   [[ "$output" == *"already has deploy tag ${old_tag}"* ]]
-  today_tag="$(date -u +%Y.%m.%d)-${CIRCLE_SHA1:0:7}"
-  run git ls-remote --tags origin "refs/tags/${today_tag}"
-  [ -z "$output" ]
+  assert_no_post
 }
 
 @test "a non-deploy tag on the commit does not stop a new deploy tag (#94)" {
-  export PARAM_DATE_FORMAT="%Y.%m.%d"
+  export PARAM_DATE_FORMAT="2099.01.02"
   export PARAM_SHA_LENGTH="7"
   export PARAM_TAG_REGEX='^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]{7}$'
   export PARAM_REUSE_EXISTING_TAG="1"
-  git tag "v1.0.0"
-  git push --quiet origin "v1.0.0"
+  add_lightweight_tag "v1.0.0" "${CIRCLE_SHA1}"
 
   run push_deploy_tag
   [ "$status" -eq 0 ]
-  today_tag="$(date -u +%Y.%m.%d)-${CIRCLE_SHA1:0:7}"
-  run git ls-remote --tags origin "refs/tags/${today_tag}"
-  [[ "$output" == *"${today_tag}"* ]]
+  assert_remote_lightweight_tag "2099.01.02-${CIRCLE_SHA1:0:7}" "${CIRCLE_SHA1}"
 }
 
 @test "a deploy tag on a different commit does not stop a new deploy tag (#94)" {
-  export PARAM_DATE_FORMAT="%Y.%m.%d"
+  export PARAM_DATE_FORMAT="2099.01.02"
   export PARAM_SHA_LENGTH="7"
   export PARAM_TAG_REGEX='^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]{7}$'
   export PARAM_REUSE_EXISTING_TAG="1"
-  prev_sha="$(git rev-parse HEAD)"
-  git tag "2020.01.01-${prev_sha:0:7}"
-  git push --quiet origin "2020.01.01-${prev_sha:0:7}"
-  git commit --quiet --allow-empty -m "next commit"
-  git push --quiet origin HEAD:main
-  CIRCLE_SHA1="$(git rev-parse HEAD)"
-  export CIRCLE_SHA1
+  add_lightweight_tag "2020.01.01-${OTHER_SHA:0:7}" "${OTHER_SHA}"
 
   run push_deploy_tag
   [ "$status" -eq 0 ]
-  today_tag="$(date -u +%Y.%m.%d)-${CIRCLE_SHA1:0:7}"
-  run git ls-remote --tags origin "refs/tags/${today_tag}"
-  [[ "$output" == *"${today_tag}"* ]]
+  assert_remote_lightweight_tag "2099.01.02-${CIRCLE_SHA1:0:7}" "${CIRCLE_SHA1}"
 }
 
-@test "reuse_existing_tag false keeps the old behavior: a second dated tag is pushed" {
-  export PARAM_DATE_FORMAT="%Y.%m.%d"
+@test "reuse_existing_tag false keeps the old behavior: a second dated tag is created" {
+  export PARAM_DATE_FORMAT="2099.01.02"
   export PARAM_SHA_LENGTH="7"
   export PARAM_TAG_REGEX='^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]{7}$'
   export PARAM_REUSE_EXISTING_TAG="0"
   old_tag="2020.01.01-${CIRCLE_SHA1:0:7}"
-  git tag "${old_tag}"
-  git push --quiet origin "${old_tag}"
+  add_lightweight_tag "${old_tag}" "${CIRCLE_SHA1}"
 
   run push_deploy_tag
   [ "$status" -eq 0 ]
-  today_tag="$(date -u +%Y.%m.%d)-${CIRCLE_SHA1:0:7}"
-  run git ls-remote --tags origin "refs/tags/${today_tag}"
-  [[ "$output" == *"${today_tag}"* ]]
+  assert_remote_lightweight_tag "${old_tag}" "${CIRCLE_SHA1}"
+  assert_remote_lightweight_tag "2099.01.02-${CIRCLE_SHA1:0:7}" "${CIRCLE_SHA1}"
 }
 
 @test "with PARAM_TAG_REGEX unset, the built-in deploy tag shape is used (#94)" {
-  export PARAM_DATE_FORMAT="%Y.%m.%d"
+  export PARAM_DATE_FORMAT="2099.01.02"
   export PARAM_SHA_LENGTH="7"
   unset PARAM_TAG_REGEX
   export PARAM_REUSE_EXISTING_TAG="1"
   old_tag="2020.01.03-${CIRCLE_SHA1:0:7}"
-  git tag "${old_tag}"
-  git push --quiet origin "${old_tag}"
+  add_lightweight_tag "${old_tag}" "${CIRCLE_SHA1}"
 
   run push_deploy_tag
   [ "$status" -eq 0 ]
   [[ "$output" == *"already has deploy tag ${old_tag}"* ]]
+  assert_no_post
+}
+
+@test "paginates the repository tags API beyond the first 100 tags" {
+  export PARAM_DATE_FORMAT="2099.01.02"
+  export PARAM_SHA_LENGTH="7"
+  export PARAM_TAG_REGEX='^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]{7}$'
+  export PARAM_REUSE_EXISTING_TAG="1"
+
+  for index in $(seq 1 100); do
+    add_lightweight_tag "2000.01.$(printf '%02d' $((index % 28 + 1)))-abcdef0" "${OTHER_SHA}"
+  done
+  old_tag="2020.01.04-${CIRCLE_SHA1:0:7}"
+  add_lightweight_tag "${old_tag}" "${CIRCLE_SHA1}"
+
+  run push_deploy_tag
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already has deploy tag ${old_tag}"* ]]
+  assert_no_post
+  grep -q -- '--paginate repos/owner/repo/tags' "${FAKE_GH_STATE}/calls.log"
+}
+
+@test "fails when CircleCI repository coordinates are missing" {
+  export PARAM_DATE_FORMAT="2099.01.02"
+  export PARAM_SHA_LENGTH="7"
+  unset CIRCLE_PROJECT_USERNAME
+
+  run push_deploy_tag
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"CIRCLE_PROJECT_USERNAME and CIRCLE_PROJECT_REPONAME are required"* ]]
+  assert_no_post
 }

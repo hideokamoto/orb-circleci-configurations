@@ -1,23 +1,31 @@
 description: >
-  Pushes a date-stamped release tag ("<date_format>-<first sha_length chars
-  of CIRCLE_SHA1>", e.g. "2026.09.03-abcdef0") to the "origin" remote on a
-  successful deploy, and skips silently if a tag with that exact name
-  already exists on the remote — so re-runs against the same commit stay
-  idempotent instead of failing on a duplicate tag push. Ported from the
-  "Push git tag on success" step duplicated across 5 deploy workflows in
+  Creates a date-stamped release tag ("<date_format>-<first sha_length chars
+  of CIRCLE_SHA1>", e.g. "2026.09.03-abcdef0") through the GitHub API on a
+  successful deploy, and skips silently if a tag with that exact name already
+  exists on the remote — so re-runs against the same commit stay idempotent
+  instead of failing on a duplicate ref creation. Ported from the "Push git
+  tag on success" step duplicated across 5 deploy workflows in
   circleci-configurations (aws-cdk, aws-cdk-arm64, aws-cdkd, aws-cdkd-arm64,
-  cloudflare-workers). Those workflows now run that step in a dedicated
-  `tag-release` job that `requires` the production deploy job, so a
-  transient failure installing the GitHub CLI cannot fail the deploy itself.
+  cloudflare-workers).
 
-  Push authentication against "origin" (e.g. via the `gh/setup` command
-  from the `circleci/github-cli` orb) must already be configured by the
-  caller before this command runs; this command does not call `gh/setup`
-  itself, matching the source's `tag-release` job, which runs `gh/setup` as
-  an earlier step. Likewise, running this command only after a successful
-  deploy is the caller's responsibility: the source gates it through the
-  `tag-release` job's `requires` on the deploy job; `when: on_success` on the
-  invoking step works for a single-job layout.
+  The implementation deliberately uses `gh api` rather than `git push`.
+  CircleCI GitHub App pipelines use HTTPS checkout and do not require SSH
+  keys or deploy keys. The API call creates the same lightweight tag ref
+  while keeping tag creation on that authenticated HTTPS/API path instead of
+  introducing a separate git-write credential requirement.
+  GitHub CLI authentication against the pipeline repository (e.g. via the
+  `gh/setup` command from the `circleci/github-cli` orb, with a token that
+  has contents:write) must already be configured by the caller before this
+  command runs; this command does not call `gh/setup` itself, matching the
+  source's `tag-release` job, which runs `gh/setup` as an earlier step.
+  Likewise, running this command only after a successful deploy is the
+  caller's responsibility: the source gates it through the `tag-release`
+  job's `requires` on the deploy job; `when: on_success` on the invoking
+  step works for a single-job layout.
+
+  The repository is identified with CircleCI's CIRCLE_PROJECT_USERNAME and
+  CIRCLE_PROJECT_REPONAME environment variables. In the intended use this is
+  the same repository as the checkout whose commit is being deployed.
 
   Behavior difference from the source: the source computed the tag's date
   with plain `date +<format>`, which resolves in the runner's local
@@ -39,12 +47,13 @@ description: >
   will stop matching the tags this command creates.
 
   Reusing an existing deploy tag (reuse_existing_tag, default true): before
-  pushing, the command lists the remote's tags and skips when one that fully
-  matches tag_regex already points at CIRCLE_SHA1 (annotated tags count by
-  the commit they peel to). Without this, a "Rerun workflow from start" on a
-  later day computed a new date and pushed a second deploy tag onto the same
-  commit (hideokamoto/circleci-configurations#94). Set it to false to keep
-  the previous behavior.
+  creating a ref, the command lists the repository's tags through the
+  paginated GitHub API and skips when one that fully matches tag_regex
+  already points at CIRCLE_SHA1 (annotated tags count by the commit they
+  peel to). Without this, a "Rerun workflow from start" on a later day
+  computed a new date and pushed a second deploy tag onto the same commit
+  (hideokamoto/circleci-configurations#94). Set it to false to keep the
+  previous behavior.
 
 parameters:
   date_format:
@@ -85,7 +94,7 @@ parameters:
 
 steps:
   - run:
-      name: Push git tag on success
+      name: Create deploy tag on success
       environment:
         PARAM_DATE_FORMAT: <<parameters.date_format>>
         PARAM_SHA_LENGTH: <<parameters.sha_length>>
