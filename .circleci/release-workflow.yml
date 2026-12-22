@@ -40,7 +40,7 @@ jobs:
   release:
     docker:
       # Node 24 satisfies semantic-release 25's engine requirement.
-      - image: cimg/node:24.22.3
+      - image: cimg/node:24.24.0
     resource_class: medium
     steps:
       - checkout
