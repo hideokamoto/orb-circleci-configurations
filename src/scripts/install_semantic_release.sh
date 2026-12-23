@@ -10,14 +10,10 @@ set -euo pipefail
 # lifecycle scripts)" step of circleci-configurations'
 # workflows/publish/*semantic-release.yaml templates.
 
-# Succeeds when the value is an exact semver version ("25.0.9",
-# "1.0.0-beta.1"), not a range, dist-tag or empty string.
-#
-# Arguments: $1 - the version string to check.
+# Succeeds when $1 is an exact SemVer 2.0.0 version (https://semver.org), not a
+# range, dist-tag, alias or empty string. npm resolves nothing else to exactly
+# that version, and `npm install pnpm@npm:evil` would install another package.
 is_exact_version() {
-  # Strict SemVer 2.0.0 (https://semver.org): no leading zeros in numeric
-  # identifiers and no empty prerelease / build identifiers. npm does not
-  # resolve anything else as an exact version.
   local num='(0|[1-9][0-9]*)'
   local pre='(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
   local build='[0-9A-Za-z-]+'

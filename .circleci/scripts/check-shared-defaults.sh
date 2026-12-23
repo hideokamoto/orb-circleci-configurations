@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# Fails when copied parameter defaults diverge.
+# Fails when copied parameter defaults or copied shell functions diverge.
+#
+# Each script in src/scripts/ is inlined into its run step with <<include>>,
+# so scripts cannot share a file and carry their own copy of common functions.
 #
 # Usage: check-shared-defaults.sh [repository-root]   (default: .)
 # Requires yq v4 (mikefarah) and jq, both present in the orb-tools/default
@@ -61,5 +64,20 @@ for key in circleci_cli_version circleci_cli_sha256; do
   job_pin="$(param_default src/jobs/github_release_from_deploy_tag.yml "${key}")"
   expect_equal "${key}" "${command_pin}" "${job_pin}"
 done
+
+# Prints function $2 of script $1 without comments and indentation.
+function_body() {
+  sed -n "/^$2() {\$/,/^}\$/p" "$1" | sed -e 's/^[[:space:]]*//' -e '/^#/d'
+}
+
+# Every function name defined in more than one script must have one body.
+# `main` and `resolve_base` are different functions that share a name.
+while IFS= read -r name; do
+  bodies=()
+  while IFS= read -r script; do
+    bodies+=("$(function_body "${script}" "${name}")")
+  done < <(grep -l "^${name}() {\$" "${root}"/src/scripts/*.sh)
+  expect_equal "function ${name}" "${bodies[@]}"
+done < <(sed -n 's/^\([a-z_]*\)() {$/\1/p' "${root}"/src/scripts/*.sh | sort | uniq -d | grep -vx -e main -e resolve_base)
 
 echo "shared defaults match"

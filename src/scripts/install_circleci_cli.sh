@@ -18,6 +18,15 @@ set -euo pipefail
 # can point it at a stub instead of the real build-agent path.
 CIRCLECI_CLI="${CIRCLECI_CLI:-/usr/bin/circleci}"
 
+# Returns 0 when $1 is a true boolean parameter: "1", as CircleCI renders it
+# in a run step's environment, or "true", as direct and test calls pass it.
+is_true() {
+  case "${1:-}" in
+    1 | true) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 #######################################
 # Checks whether a working standalone CircleCI CLI is already usable.
 # Globals:
@@ -60,19 +69,12 @@ circleci_cli_already_present() {
 #   and extracted files) on that path too, not just on success.
 #######################################
 install_circleci_cli() {
-  local version sha256 install_path skip_if_present
+  local version sha256 install_path
   version="$("${CIRCLECI_CLI}" env subst "${PARAM_VERSION}")"
   sha256="$("${CIRCLECI_CLI}" env subst "${PARAM_SHA256}")"
   install_path="$("${CIRCLECI_CLI}" env subst "${PARAM_INSTALL_PATH}")"
-  skip_if_present="${PARAM_SKIP_IF_PRESENT}"
 
-  # Accept both "1" (how CircleCI renders a boolean placed in `environment:`)
-  # and "true" (direct/test invocations).
-  case "${skip_if_present}" in
-    1 | true) skip_if_present=true ;;
-    *) skip_if_present=false ;;
-  esac
-  if [ "${skip_if_present}" = true ] && circleci_cli_already_present; then
+  if is_true "${PARAM_SKIP_IF_PRESENT}" && circleci_cli_already_present; then
     echo "circleci CLI already on PATH and its 'api' subcommand already works; skipping install."
     return 0
   fi

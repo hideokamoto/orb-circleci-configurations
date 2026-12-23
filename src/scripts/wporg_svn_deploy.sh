@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# is_true
-#
-# Args: $1 - a boolean parameter value as CircleCI renders it into a run
-#   step's environment ("1"/"0"), or "true"/"false".
-# Returns: 0 when the value is 1 or true, 1 otherwise.
+# Returns 0 when $1 is a true boolean parameter: "1", as CircleCI renders it
+# in a run step's environment, or "true", as direct and test calls pass it.
 is_true() {
     case "${1:-}" in
         1 | true) return 0 ;;

@@ -17,6 +17,15 @@ set -euo pipefail
 # Allow overriding for tests (bats points this at a PATH stub).
 CIRCLECI_CLI="${CIRCLECI_CLI:-/usr/bin/circleci}"
 
+# Returns 0 when $1 is a true boolean parameter: "1", as CircleCI renders it
+# in a run step's environment, or "true", as direct and test calls pass it.
+is_true() {
+    case "${1:-}" in
+        1 | true) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 # Resolve the deploy tag pointing at a commit and export it to $BASH_ENV.
 #
 # Arguments: none (reads its inputs from the PARAM_* environment variables
@@ -38,13 +47,12 @@ CIRCLECI_CLI="${CIRCLECI_CLI:-/usr/bin/circleci}"
 #   cannot inject commands when a later step sources $BASH_ENV) so later
 #   steps in the same job can read it.
 resolve_deploy_tag() {
-    local tag_regex commit output_env halt_if_missing
+    local tag_regex commit output_env
     local tag_list grep_rc matches tag
 
     tag_regex="$("$CIRCLECI_CLI" env subst "${PARAM_TAG_REGEX}")"
     commit="$("$CIRCLECI_CLI" env subst "${PARAM_COMMIT}")"
     output_env="$("$CIRCLECI_CLI" env subst "${PARAM_OUTPUT_ENV}")"
-    halt_if_missing="${PARAM_HALT_IF_MISSING}"
 
     # output_env becomes a literal `export NAME=...` line in $BASH_ENV, so it
     # must be a valid Bash identifier — never interpolated unvalidated.
@@ -98,15 +106,9 @@ resolve_deploy_tag() {
 
     if [ -z "$tag" ]; then
         echo "No tag matching '${tag_regex}' found on commit ${commit} (deploy was likely skipped)."
-        # CircleCI renders a boolean parameter placed in `environment:` as
-        # "1"/"0" (the official circleci/aws-cli orb tests its *_BOOL_* vars
-        # with `-eq 1`), while direct/test invocations pass "true"/"false".
-        # Accept both spellings of true; anything else means continue.
-        case "$halt_if_missing" in
-            1 | true)
-                circleci-agent step halt
-                ;;
-        esac
+        if is_true "$PARAM_HALT_IF_MISSING"; then
+            circleci-agent step halt
+        fi
         return 0
     fi
 

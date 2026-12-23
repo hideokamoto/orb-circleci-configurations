@@ -56,3 +56,17 @@ write_tree() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"shared defaults match"* ]]
 }
+
+@test "fails when copies of a function differ between scripts" {
+  write_tree "$(jq -cn --argjson a "${tag_regex_json}" --argjson b "${glob_json}" '$a * $b')" "${glob_json}" "${cli_json}"
+  printf 'is_true() {\n    [ "$1" = 1 ]\n}\n' > "${ROOT}/src/scripts/a.sh"
+  # Indentation and comments may differ.
+  printf 'is_true() {\n  # comment\n  [ "$1" = 1 ]\n}\n' > "${ROOT}/src/scripts/b.sh"
+  run bash "${CHECK}" "${ROOT}"
+  [ "$status" -eq 0 ]
+
+  printf 'is_true() {\n  [ "$1" = true ]\n}\n' > "${ROOT}/src/scripts/b.sh"
+  run bash "${CHECK}" "${ROOT}"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"function is_true"* ]]
+}
