@@ -90,6 +90,17 @@ record() {
     fi
 }
 
+# Records a BLOCK finding, or a WARN with rule id <rule id>_allowed when the
+# path is in PARAM_ALLOW. $1 = rule id, $2 = path, $3 = line number (may be
+# empty), $4 = text.
+record_block() {
+    if is_allowed "$2"; then
+        record WARN "$1_allowed" "$2" "$3" "$4"
+    else
+        record BLOCK "$1" "$2" "$3" "$4"
+    fi
+}
+
 # Prints the branch origin's HEAD points at, or nothing when it cannot be
 # resolved.
 remote_default_branch() {
@@ -150,10 +161,10 @@ check_added_lines() {
             [ -z "${RULE_PATH[i]}" ] || [[ "$path" =~ ${RULE_PATH[i]} ]] || continue
             [[ "$text" =~ ${RULE_LINE[i]} ]] || continue
             [ -z "${RULE_REQUIRE[i]}" ] || [[ "$text" =~ ${RULE_REQUIRE[i]} ]] || continue
-            if [ "${RULE_LEVEL[i]}" = BLOCK ] && is_allowed "$path"; then
-                record WARN "${RULE_ID[i]}_allowed" "$path" "$lineno" "$text"
+            if [ "${RULE_LEVEL[i]}" = BLOCK ]; then
+                record_block "${RULE_ID[i]}" "$path" "$lineno" "$text"
             else
-                record "${RULE_LEVEL[i]}" "${RULE_ID[i]}" "$path" "$lineno" "$text"
+                record WARN "${RULE_ID[i]}" "$path" "$lineno" "$text"
             fi
             break
         done
@@ -230,11 +241,7 @@ check_tsconfig_excludes() {
             # Reads to the end of input: under pipefail an early-exiting
             # reader such as head would SIGPIPE git show and abort the job.
             lineno="$(git show "${HEAD}:${path}" | awk -v pat="\"${entry}\"" 'n == 0 && index($0, pat) { n = NR } END { if (n) print n }')"
-            if is_allowed "$path"; then
-                record WARN tsconfig_test_exclude_allowed "$path" "$lineno" "exclude: ${entry}"
-            else
-                record BLOCK tsconfig_test_exclude "$path" "$lineno" "exclude: ${entry}"
-            fi
+            record_block tsconfig_test_exclude "$path" "$lineno" "exclude: ${entry}"
         done <<< "$after"
     done < <(git -c core.quotePath=false diff --name-only --diff-filter=AMR -M "$BASE" "$HEAD")
 }
@@ -272,11 +279,7 @@ check_deleted_tests() {
         [[ "$path" =~ $DELETED_TEST_ERE ]] || continue
         while IFS= read -r candidate; do
             if git cat-file -e "${HEAD}:${candidate}" 2>/dev/null; then
-                if is_allowed "$path"; then
-                    record WARN deleted_test_allowed "$path" "" "source kept: ${candidate}"
-                else
-                    record BLOCK deleted_test "$path" "" "source kept: ${candidate}"
-                fi
+                record_block deleted_test "$path" "" "source kept: ${candidate}"
                 break
             fi
         done < <(source_candidates "$path")
@@ -309,6 +312,7 @@ check_self_config() {
         if [ -z "$before" ] && ! grep -qE '(^|[[:space:]{,])["'"'"']?allow["'"'"']?[[:space:]]*:' <<< "$after"; then
             continue
         fi
+        # Not record_block: allow must not excuse a change to allow itself.
         record BLOCK guard_config_changed "$file" "" "the verification guard invocation changed or was removed"
     done < <(git -c core.quotePath=false diff --name-only --no-renames "$BASE" "$HEAD")
 }
