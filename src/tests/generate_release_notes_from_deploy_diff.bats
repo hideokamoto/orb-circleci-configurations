@@ -3,6 +3,8 @@
 # src/scripts/fetch_deploy_diff_summary.sh (the two steps behind the
 # generate_release_notes_from_deploy_diff command).
 
+load test_helper
+
 PAYLOAD_SCRIPT="${BATS_TEST_DIRNAME}/../scripts/make_diff_summary_payload.sh"
 FETCH_SCRIPT="${BATS_TEST_DIRNAME}/../scripts/fetch_deploy_diff_summary.sh"
 
@@ -426,14 +428,14 @@ line5
 
 @test "main falls back to gh-generate-notes when CIRCLE_PROJECT_ID is missing" {
   unset CIRCLE_PROJECT_ID
-  run bash "$PAYLOAD_SCRIPT"
+  run_step "$PAYLOAD_SCRIPT"
   [ "$status" -eq 0 ]
   grep -q '^export RELEASE_NOTES_SOURCE=gh-generate-notes$' "$BASH_ENV"
 }
 
 @test "main falls back to gh-generate-notes when the token env var is unset (non-blocking, exit 0)" {
   export PARAM_CIRCLE_TOKEN_ENV="NONEXISTENT_TOKEN_VAR"
-  run bash "$PAYLOAD_SCRIPT"
+  run_step "$PAYLOAD_SCRIPT"
   [ "$status" -eq 0 ]
   grep -q '^export RELEASE_NOTES_SOURCE=gh-generate-notes$' "$BASH_ENV"
   [ ! -f "${DEPLOY_DIFF_PAYLOAD_FILE:-/tmp/diff-summary-payload.json}" ] || rm -f "${DEPLOY_DIFF_PAYLOAD_FILE:-/tmp/diff-summary-payload.json}"
@@ -444,14 +446,14 @@ line5
   export STUB_CIRCLECI_ORG_ID=""
   export RELEASE_TAG="2026.03.03-abc1234"
   commit_file "a.txt" "hello"
-  run bash "$PAYLOAD_SCRIPT"
+  run_step "$PAYLOAD_SCRIPT"
   [ "$status" -eq 0 ]
   grep -q '^export RELEASE_NOTES_SOURCE=gh-generate-notes$' "$BASH_ENV"
 }
 
 @test "main falls back to gh-generate-notes when head_ref cannot be resolved" {
   commit_file "a.txt" "hello"
-  run bash "$PAYLOAD_SCRIPT"
+  run_step "$PAYLOAD_SCRIPT"
   [ "$status" -eq 0 ]
   grep -q '^export RELEASE_NOTES_SOURCE=gh-generate-notes$' "$BASH_ENV"
 }
@@ -466,7 +468,7 @@ line5
   PAYLOAD_FILE="${TEST_DIR}/payload.json"
   export DEPLOY_DIFF_PAYLOAD_FILE="$PAYLOAD_FILE"
 
-  run bash "$PAYLOAD_SCRIPT"
+  run_step "$PAYLOAD_SCRIPT"
   [ "$status" -eq 0 ]
   grep -q '^export RELEASE_NOTES_SOURCE=gh-generate-notes$' "$BASH_ENV"
   [ ! -f "$PAYLOAD_FILE" ]
@@ -500,7 +502,7 @@ exit 1
 STUB
   chmod +x "${BIN_DIR}/circleci"
 
-  run bash "$PAYLOAD_SCRIPT"
+  run_step "$PAYLOAD_SCRIPT"
   [ "$status" -eq 0 ]
   [ "$(cat "$SEEN_TOKEN_FILE")" = "custom-tok-value" ]
   ! grep -q 'RELEASE_NOTES_SOURCE' "$BASH_ENV" || false
@@ -545,7 +547,7 @@ exit 1
 STUB
   chmod +x "${BIN_DIR}/circleci"
 
-  run bash "$FETCH_SCRIPT"
+  run_step "$FETCH_SCRIPT"
   [ "$status" -eq 0 ]
   [ "$(cat "$SEEN_TOKEN_FILE")" = "custom-tok-value" ]
   grep -q '^export RELEASE_NOTES_SOURCE=deploy-diff-summaries$' "$BASH_ENV"
@@ -562,7 +564,7 @@ STUB
   PAYLOAD_FILE="${TEST_DIR}/payload.json"
   export DEPLOY_DIFF_PAYLOAD_FILE="$PAYLOAD_FILE"
 
-  run bash "$PAYLOAD_SCRIPT"
+  run_step "$PAYLOAD_SCRIPT"
   [ "$status" -eq 0 ]
   ! grep -q 'RELEASE_NOTES_SOURCE' "$BASH_ENV" || false
   payload_from_env="$(bash -c 'source "$1" && printf %s "$DEPLOY_DIFF_PAYLOAD_FILE"' _ "$BASH_ENV")"
@@ -576,14 +578,14 @@ STUB
 
 @test "fetch main is a no-op when make_diff_summary_payload already fell back" {
   echo "export RELEASE_NOTES_SOURCE=gh-generate-notes" >> "$BASH_ENV"
-  run bash "$FETCH_SCRIPT"
+  run_step "$FETCH_SCRIPT"
   [ "$status" -eq 0 ]
   [ ! -f "/tmp/release-notes.md" ]
 }
 
 @test "fetch main falls back when the payload file is missing" {
   export DEPLOY_DIFF_PAYLOAD_FILE="${TEST_DIR}/does-not-exist.json"
-  run bash "$FETCH_SCRIPT"
+  run_step "$FETCH_SCRIPT"
   [ "$status" -eq 0 ]
   grep -q '^export RELEASE_NOTES_SOURCE=gh-generate-notes$' "$BASH_ENV"
 }
@@ -594,7 +596,7 @@ STUB
   export STUB_CIRCLECI_POST_FAIL="true"
   export PARAM_MAX_POLLS="2"
   export PARAM_POLL_INTERVAL="0"
-  run bash "$FETCH_SCRIPT"
+  run_step "$FETCH_SCRIPT"
   [ "$status" -eq 0 ]
   grep -q '^export RELEASE_NOTES_SOURCE=gh-generate-notes$' "$BASH_ENV"
 }
@@ -605,7 +607,7 @@ STUB
   export STUB_CIRCLECI_PHASE="running"
   export PARAM_MAX_POLLS="2"
   export PARAM_POLL_INTERVAL="0"
-  run bash "$FETCH_SCRIPT"
+  run_step "$FETCH_SCRIPT"
   [ "$status" -eq 0 ]
   grep -q '^export RELEASE_NOTES_SOURCE=gh-generate-notes$' "$BASH_ENV"
 }
@@ -620,7 +622,7 @@ STUB
   export PARAM_MAX_POLLS="5"
   export PARAM_POLL_INTERVAL="0"
 
-  run bash "$FETCH_SCRIPT"
+  run_step "$FETCH_SCRIPT"
   [ "$status" -eq 0 ]
   notes_file_from_env="$(bash -c 'source "$1" && printf %s "$RELEASE_NOTES_FILE"' _ "$BASH_ENV")"
   [ "$notes_file_from_env" = "${TEST_DIR}/release-notes.md" ]
@@ -640,7 +642,7 @@ STUB
   mkdir -p "$(dirname "$PAYLOAD_FILE")"
   export DEPLOY_DIFF_PAYLOAD_FILE="$PAYLOAD_FILE"
 
-  run bash "$PAYLOAD_SCRIPT"
+  run_step "$PAYLOAD_SCRIPT"
   [ "$status" -eq 0 ]
   bash -c 'source "$1"' _ "$BASH_ENV"
   [ ! -e "${TEST_DIR}/should-not-run" ]
@@ -659,7 +661,7 @@ STUB
   export PARAM_MAX_POLLS="5"
   export PARAM_POLL_INTERVAL="0"
 
-  run bash "$FETCH_SCRIPT"
+  run_step "$FETCH_SCRIPT"
   [ "$status" -eq 0 ]
   bash -c 'source "$1"' _ "$BASH_ENV"
   [ ! -e "${TEST_DIR}/should-not-run" ]

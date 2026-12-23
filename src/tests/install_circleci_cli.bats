@@ -161,7 +161,7 @@ run_install() {
     PARAM_SHA256="${1}" \
     PARAM_INSTALL_PATH="${INSTALL_DIR}" \
     PARAM_SKIP_IF_PRESENT="${2}" \
-    bash "$SCRIPT"
+    bash -eo pipefail "$SCRIPT"
 }
 
 @test "skips the download when a working CircleCI CLI is already on PATH" {

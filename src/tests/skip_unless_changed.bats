@@ -4,6 +4,8 @@
 # parent-commit fallback), the fail-safe continue paths, and both skip
 # modes.
 
+load test_helper
+
 # bats-core lifecycle hook, run before every @test in this file. Takes no
 # arguments (bats calls it with none). Builds a throwaway git fixture (a
 # bare "origin" plus a clone checked out as the working repo), stubs
@@ -100,7 +102,7 @@ commit_file() {
     export PARAM_HEAD_REVISION="$HEAD_SHA"
     export CIRCLE_SHA1="$HEAD_SHA"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"Base revision: ${BASE_SHA}"* ]]
     [[ "$output" == *"source: base_revision parameter"* ]]
@@ -119,7 +121,7 @@ commit_file() {
     export PARAM_HEAD_REVISION="$HEAD_SHA"
     export CIRCLE_SHA1="$HEAD_SHA"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"continuing"* ]]
     [ ! -f "$HALT_LOG" ]
@@ -137,7 +139,7 @@ commit_file() {
     export CIRCLE_SHA1="$HEAD_SHA"
     export PARAM_FALLBACK="deploy_tag"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"most recent deploy tag 2026.01.01-abc1234"* ]]
     [[ "$output" == *"halting this job"* ]]
@@ -153,7 +155,7 @@ commit_file() {
     export CIRCLE_SHA1="$HEAD_SHA"
     export PARAM_FALLBACK="deploy_tag"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"Could not determine a base revision; continuing"* ]]
     [[ "$output" == *"undetermined"* ]]
@@ -171,7 +173,7 @@ commit_file() {
     export CIRCLE_SHA1="$HEAD_SHA"
     export PARAM_FALLBACK="parent_commit"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"Base revision: ${PARENT_SHA}"* ]]
     [[ "$output" == *"HEAD^1 (fallback"* ]]
@@ -191,7 +193,7 @@ commit_file() {
     export CIRCLE_SHA1="$HEAD_SHA"
     export PARAM_FALLBACK="none"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"not resolved"* ]]
     [ ! -f "$HALT_LOG" ]
@@ -205,7 +207,7 @@ commit_file() {
     export PARAM_HEAD_REVISION="$HEAD_SHA"
     export CIRCLE_SHA1="$HEAD_SHA"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"Could not determine a base revision; continuing"* ]]
     [ ! -f "$HALT_LOG" ]
@@ -221,7 +223,7 @@ commit_file() {
     export PARAM_HEAD_REVISION="$HEAD_SHA"
     export CIRCLE_SHA1="$HEAD_SHA"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"No changed files between base and head; continuing"* ]]
     [ ! -f "$HALT_LOG" ]
@@ -237,7 +239,7 @@ commit_file() {
     export PARAM_HEAD_REVISION=""
     export CIRCLE_SHA1="$HEAD_SHA"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"Head revision: ${HEAD_SHA}"* ]]
     [[ "$output" == *"halting this job"* ]]
@@ -255,7 +257,7 @@ commit_file() {
     export PARAM_MODE="skip_unless_matches"
     export PARAM_PATTERN='^(\.claude/|\.cursor/|aidlc/)'
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"halting this job"* ]]
     grep -q "^step halt$" "$HALT_LOG"
@@ -274,7 +276,7 @@ commit_file() {
     export PARAM_MODE="skip_unless_matches"
     export PARAM_PATTERN='^(\.claude/|\.cursor/|aidlc/)'
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"do not match the skip condition"* ]]
     [ ! -f "$HALT_LOG" ]
@@ -293,7 +295,7 @@ commit_file() {
     # '[' is not a valid extended regular expression: grep exits >=2.
     export PARAM_PATTERN='['
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"Invalid pattern"* ]]
     [ ! -f "$HALT_LOG" ]
@@ -311,7 +313,7 @@ commit_file() {
     export PARAM_MODE="skip_if_only_matches"
     export PARAM_PATTERN='-docs'
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"halting this job"* ]]
     grep -q "^step halt$" "$HALT_LOG"
@@ -327,7 +329,7 @@ commit_file() {
     # to a commit" check before changed_files ever runs `git diff` on it.
     export PARAM_HEAD_REVISION="deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"Could not resolve a head revision; continuing (fail-safe)"* ]]
     [ ! -f "$HALT_LOG" ]
@@ -341,7 +343,7 @@ commit_file() {
     export PARAM_HEAD_REVISION=""
     unset CIRCLE_SHA1 || true
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"Could not resolve a head revision; continuing (fail-safe)"* ]]
     [ ! -f "$HALT_LOG" ]

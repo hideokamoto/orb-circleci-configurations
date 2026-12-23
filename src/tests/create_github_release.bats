@@ -15,9 +15,10 @@
 # calls to HALT_LOG so a halt can be asserted without actually stopping
 # the step.
 #
-# The script is run as a real subprocess (`bash "${SCRIPT}"`) rather than
-# sourced, so its "Will not run if sourced for bats-core tests" guard does
+# The script is run as a real subprocess (run_step) rather than sourced, so its "Will not run if sourced for bats-core tests" guard does
 # not apply here and main() executes exactly as it would in a real job.
+
+load test_helper
 
 # bats-core hook run before every @test in this file.
 # Args: none.
@@ -107,7 +108,7 @@ teardown() {
   export RELEASE_TAG="2026.09.03-abc1234"
   export GH_VIEW_EXIT=0
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Release 2026.09.03-abc1234 already exists; skipping."* ]]
 
@@ -120,7 +121,7 @@ teardown() {
   export RELEASE_TAG="2026.09.03-abc1234"
   export GH_VIEW_EXIT=0
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Release 2026.09.03-abc1234 already exists; skipping."* ]]
 
@@ -134,7 +135,7 @@ teardown() {
   export RELEASE_NOTES_FILE="/tmp/release-notes.md"
   export GH_VIEW_EXIT=1
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
 
   run cat "${CALL_LOG}"
@@ -147,7 +148,7 @@ teardown() {
   export PREV_RELEASE_TAG="2026.09.02-0000000"
   export GH_VIEW_EXIT=1
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
 
   run cat "${CALL_LOG}"
@@ -158,7 +159,7 @@ teardown() {
   export RELEASE_TAG="2026.09.03-abc1234"
   export GH_VIEW_EXIT=1
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
   [[ "$output" == *"No previous release tag; creating first release without --notes-start-tag."* ]]
 
@@ -175,7 +176,7 @@ teardown() {
   export PREV_RELEASE_TAG="2026.09.02-0000000"
   export GH_VIEW_EXIT=1
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
 
   run cat "${CALL_LOG}"
@@ -190,7 +191,7 @@ teardown() {
   # it must never be consulted here.
   export GH_VIEW_EXIT=0
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
   [ ! -s "${HALT_LOG}" ]
 
@@ -202,7 +203,7 @@ teardown() {
   export RELEASE_TAG=""
   export GH_VIEW_EXIT=1
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
   [ "$status" -ne 0 ]
   [[ "$output" == *"RELEASE_TAG is empty"* ]]
   [ ! -s "${CALL_LOG}" ]
@@ -219,7 +220,7 @@ teardown() {
   export MY_NOTES_FILE="/tmp/custom-notes.md"
   export GH_VIEW_EXIT=1
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
 
   run cat "${CALL_LOG}"
@@ -231,7 +232,7 @@ teardown() {
   export GH_VIEW_EXIT=1
   export GH_CREATE_EXIT=0
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
   [[ "$output" != *"concurrently"* ]]
 
@@ -248,7 +249,7 @@ teardown() {
   # 2nd gh release view (gh_release_create_race_safe's re-check): found.
   export GH_VIEW_EXIT_2=0
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Release 2026.09.03-abc1234 was created concurrently by another job; treating as success."* ]]
 }
@@ -264,7 +265,7 @@ teardown() {
   # not found, so this is a genuine failure, not a concurrent creation.
   export GH_VIEW_EXIT_2=1
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
   [ "$status" -eq 17 ]
   [[ "$output" != *"concurrently"* ]]
 }

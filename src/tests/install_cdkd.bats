@@ -7,6 +7,8 @@
 # string passed to npm and that `cdkd --version` runs afterward to surface
 # the installed CLI.
 
+load test_helper
+
 # bats-core hook run before every @test in this file. Builds an isolated
 # fixture directory with PATH-stubbed npm/cdkd binaries and a circleci
 # stub pointed to by $CIRCLECI_CLI (mirroring the build-agent CLI's full
@@ -107,16 +109,14 @@ teardown() {
 
 @test "main resolves PARAM_VERSION via \$CIRCLECI_CLI env subst before installing" {
   export PARAM_VERSION="0.280.15"
-  source "${ORB_SRC}/scripts/install_cdkd.sh"
-  run main
+  run_step "${ORB_SRC}/scripts/install_cdkd.sh"
   [ "$status" -eq 0 ]
   grep -qF 'npm install --global @go-to-k/cdkd@0.280.15' "$CALL_LOG"
 }
 
 @test "main rejects latest before npm install" {
   export PARAM_VERSION="latest"
-  source "${ORB_SRC}/scripts/install_cdkd.sh"
-  run main
+  run_step "${ORB_SRC}/scripts/install_cdkd.sh"
   [ "$status" -eq 1 ]
   echo "$output" | grep -q 'must be an exact version'
   [ ! -s "$CALL_LOG" ]

@@ -11,6 +11,8 @@
 # stdout parsing, so assertions about "was publish invoked" and "did the
 # token leak" stay independent of each other.
 
+load test_helper
+
 # bats-core hook run before every @test in this file.
 #
 # Arguments: none. Side effects: creates a per-test temp dir holding a stub
@@ -74,7 +76,7 @@ teardown() {
   # token itself (which is exactly what must not happen).
   export PARAM_PUBLISH_COMMAND="[ \"\${NPM_ID_TOKEN}\" = \"${STUB_OIDC_TOKEN}\" ] && touch '${MARKER_FILE}'"
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
 
   [ "$status" -eq 0 ]
   [ -f "${MARKER_FILE}" ]
@@ -87,7 +89,7 @@ teardown() {
   export PARAM_AUDIENCE="npm:registry.npmjs.org"
   export PARAM_PUBLISH_COMMAND="touch '${MARKER_FILE}'"
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
 
   [ "$status" -eq 1 ]
   [ ! -f "${MARKER_FILE}" ]
@@ -100,7 +102,7 @@ teardown() {
   export PARAM_AUDIENCE="npm:registry.npmjs.org"
   export PARAM_PUBLISH_COMMAND="[ -z \"\${NODE_AUTH_TOKEN-}\" ] && [ -z \"\${NPM_TOKEN-}\" ] && touch '${MARKER_FILE}'"
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
 
   [ "$status" -eq 0 ]
   [ -f "${MARKER_FILE}" ]
@@ -121,7 +123,7 @@ teardown() {
   export PARAM_AUDIENCE="npm:registry.npmjs.org"
   export PARAM_PUBLISH_COMMAND="[ -z \"\${NODE_AUTH_TOKEN-}\" ] && [ -z \"\${NPM_TOKEN-}\" ] && [ \"\${EARLIER_STEP_VALUE-}\" = kept ] && [ \"\${NPM_ID_TOKEN-}\" = token-for-bash-env-check ] && touch '${MARKER_FILE}'"
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
   unset BASH_ENV
 
   [ "$status" -eq 0 ]
@@ -147,7 +149,7 @@ SCRIPT
   export PARAM_AUDIENCE="npm:registry.npmjs.org"
   export PARAM_PUBLISH_COMMAND="bash -c '${TEST_TMPDIR}/publish.sh'"
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
   unset BASH_ENV
 
   [ "$status" -eq 0 ]
@@ -159,7 +161,7 @@ SCRIPT
   export PARAM_AUDIENCE="npm:registry.npmjs.org"
   export PARAM_PUBLISH_COMMAND="echo changeset-publish-ran > '${MARKER_FILE}'"
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
 
   [ "$status" -eq 0 ]
   [ -f "${MARKER_FILE}" ]
@@ -171,7 +173,7 @@ SCRIPT
   export PARAM_AUDIENCE="npm:custom-registry.example.com"
   export PARAM_PUBLISH_COMMAND="true"
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
 
   [ "$status" -eq 0 ]
   run cat "${STUB_CLI_ARGS_FILE}"
@@ -183,7 +185,7 @@ SCRIPT
   export PARAM_AUDIENCE='npm:evil","extra":"injected'
   export PARAM_PUBLISH_COMMAND="true"
 
-  run bash "${SCRIPT}"
+  run_step "${SCRIPT}"
 
   [ "$status" -eq 0 ]
   run cat "${STUB_CLI_ARGS_FILE}"

@@ -3,11 +3,12 @@
 # tag ("<date_format>-<short-sha>") to the "origin" remote, and skips
 # without erroring when a tag with that exact name already exists there.
 #
-# Exercises the sourced push_deploy_tag() function against a throwaway
-# local git remote (a "git init --bare" repo under a temp dir) so the
+# Runs the script against a throwaway local git remote (a "git init --bare" repo under a temp dir) so the
 # tests never touch a real upstream or require network access. The
 # `circleci` CLI is likewise stubbed via CIRCLECI_CLI (see setup()) rather
 # than depending on a real install.
+
+load test_helper
 
 # setup
 #
@@ -16,11 +17,7 @@
 # empty commit, exports CIRCLE_SHA1 to that commit's SHA, points
 # CIRCLECI_CLI at a local stub (cimg/base only guarantees `circleci` at
 # /usr/bin/circleci, which this sandbox does not have, and the stub also
-# avoids depending on the real CLI's behavior), and sources
-# push_deploy_tag.sh so its push_deploy_tag() function is directly
-# callable from the test body (sourcing, rather than executing, keeps
-# main() from auto-running, per the script's "Will not run if sourced for
-# bats-core tests" guard).
+# avoids depending on the real CLI's behavior).
 # Arguments:
 #   None (invoked by bats-core with no arguments before every test).
 # Outputs:
@@ -92,14 +89,6 @@ exit 1
 STUB
   chmod +x "${CIRCLECI_CLI}"
   export CIRCLECI_CLI
-
-  # Sourcing (rather than executing) the script keeps main() from running,
-  # per the "Will not run if sourced for bats-core tests" guard at its tail,
-  # and gives the test direct access to the push_deploy_tag() function.
-  # CIRCLECI_CLI must already be exported above so the script's top-level
-  # `CIRCLECI_CLI="${CIRCLECI_CLI:-/usr/bin/circleci}"` picks up the stub
-  # instead of falling back to its default.
-  source "${SCRIPT}"
 }
 
 # teardown
@@ -128,7 +117,7 @@ teardown() {
   export PARAM_DATE_FORMAT="%Y.%m.%d"
   export PARAM_SHA_LENGTH="7"
 
-  run push_deploy_tag
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
 
   expected_tag="$(date -u +%Y.%m.%d)-${CIRCLE_SHA1:0:7}"
@@ -150,7 +139,7 @@ teardown() {
   git push --quiet origin "${expected_tag}"
   git tag -d "${expected_tag}" >/dev/null
 
-  run push_deploy_tag
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
   [[ "$output" == *"already exists on remote, skipping"* ]]
 
@@ -185,7 +174,7 @@ teardown() {
   git push --quiet origin "decoy/${expected_tag}"
   git tag -d "decoy/${expected_tag}" >/dev/null
 
-  run push_deploy_tag
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
   # must have taken the create path, not the skip path
   [[ "$output" != *"already exists on remote, skipping"* ]]
@@ -205,7 +194,7 @@ teardown() {
   export PARAM_DATE_FORMAT="%Y-%m-%d"
   export PARAM_SHA_LENGTH="10"
 
-  run push_deploy_tag
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
 
   expected_tag="$(date -u +%Y-%m-%d)-${CIRCLE_SHA1:0:10}"
@@ -218,10 +207,10 @@ teardown() {
   export PARAM_DATE_FORMAT="%Y.%m.%d"
   export PARAM_SHA_LENGTH="7"
 
-  run push_deploy_tag
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
 
-  run push_deploy_tag
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
   [[ "$output" == *"already exists on remote, skipping"* ]]
 
@@ -235,7 +224,7 @@ teardown() {
   export PARAM_DATE_FORMAT="%Y.%m.%d"
   export PARAM_SHA_LENGTH="0"
 
-  run push_deploy_tag
+  run_step "${SCRIPT}"
   [ "$status" -eq 1 ]
   [[ "$output" == *"sha_length must be an integer between 1 and"* ]]
 
@@ -250,7 +239,7 @@ teardown() {
   export PARAM_DATE_FORMAT="%Y.%m.%d"
   export PARAM_SHA_LENGTH="-1"
 
-  run push_deploy_tag
+  run_step "${SCRIPT}"
   [ "$status" -eq 1 ]
   [[ "$output" == *"sha_length must be an integer between 1 and"* ]]
 
@@ -296,8 +285,10 @@ teardown() {
     fi
     command git "$@"
   }
+  export -f git
+  export expected_tag OTHER_CLONE
 
-  run push_deploy_tag
+  run_step "${SCRIPT}"
   unset -f git
   [ "$status" -eq 0 ]
   [[ "$output" == *"created concurrently"* ]]
@@ -323,8 +314,9 @@ teardown() {
     fi
     command git "$@"
   }
+  export -f git
 
-  run push_deploy_tag
+  run_step "${SCRIPT}"
   unset -f git
   [ "$status" -eq 17 ]
   [[ "$output" != *"created concurrently"* ]]
@@ -346,7 +338,7 @@ teardown() {
   git tag "${old_tag}"
   git push --quiet origin "${old_tag}"
 
-  run push_deploy_tag
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
   [[ "$output" == *"already has deploy tag ${old_tag}"* ]]
 
@@ -364,7 +356,7 @@ teardown() {
   git tag -a -m "annotated" "${old_tag}"
   git push --quiet origin "${old_tag}"
 
-  run push_deploy_tag
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
   [[ "$output" == *"already has deploy tag ${old_tag}"* ]]
   today_tag="$(date -u +%Y.%m.%d)-${CIRCLE_SHA1:0:7}"
@@ -380,7 +372,7 @@ teardown() {
   git tag "v1.0.0"
   git push --quiet origin "v1.0.0"
 
-  run push_deploy_tag
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
   today_tag="$(date -u +%Y.%m.%d)-${CIRCLE_SHA1:0:7}"
   run git ls-remote --tags origin "refs/tags/${today_tag}"
@@ -400,7 +392,7 @@ teardown() {
   CIRCLE_SHA1="$(git rev-parse HEAD)"
   export CIRCLE_SHA1
 
-  run push_deploy_tag
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
   today_tag="$(date -u +%Y.%m.%d)-${CIRCLE_SHA1:0:7}"
   run git ls-remote --tags origin "refs/tags/${today_tag}"
@@ -416,7 +408,7 @@ teardown() {
   git tag "${old_tag}"
   git push --quiet origin "${old_tag}"
 
-  run push_deploy_tag
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
   today_tag="$(date -u +%Y.%m.%d)-${CIRCLE_SHA1:0:7}"
   run git ls-remote --tags origin "refs/tags/${today_tag}"
@@ -432,7 +424,7 @@ teardown() {
   git tag "${old_tag}"
   git push --quiet origin "${old_tag}"
 
-  run push_deploy_tag
+  run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
   [[ "$output" == *"already has deploy tag ${old_tag}"* ]]
 }

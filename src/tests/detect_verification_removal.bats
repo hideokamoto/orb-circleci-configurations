@@ -5,6 +5,8 @@
 # self-config check behave as documented, and the default-branch and
 # unresolved-base paths.
 
+load test_helper
+
 setup() {
     SCRIPT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)/src/scripts/detect_verification_removal.sh"
 
@@ -69,7 +71,7 @@ commit_all() {
     write_file src/foo.ts 'export const foo = 2;'
     commit_all "change"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"No verification removal found."* ]]
     [ "$(jq -r .status "$PARAM_REPORT_PATH")" = passed ]
@@ -81,7 +83,7 @@ commit_all() {
 };'
     commit_all "ignore build errors"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[ignore_build_errors] next.config.js:2"* ]]
     [ "$(jq -r '.blocked[0].rule' "$PARAM_REPORT_PATH")" = ignore_build_errors ]
@@ -91,7 +93,7 @@ commit_all() {
     write_file next.config.js 'module.exports = { typescript: { ignoreBuildErrors: false } };'
     commit_all "explicit false"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
 }
 
@@ -99,7 +101,7 @@ commit_all() {
     write_file package.json '{ "scripts": { "test": "vitest run --passWithNoTests" } }'
     commit_all "pass with no tests"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[pass_with_no_tests] package.json:1"* ]]
 }
@@ -110,7 +112,7 @@ commit_all() {
 });'
     commit_all "pass with no tests in config"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[pass_with_no_tests_config] vitest.config.ts:2"* ]]
     [ "$(jq -r '.blocked[0].rule' "$PARAM_REPORT_PATH")" = pass_with_no_tests_config ]
@@ -122,7 +124,7 @@ commit_all() {
 });'
     commit_all "explicit false"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
 }
 
@@ -130,7 +132,7 @@ commit_all() {
     write_file docs/testing.md 'Set `passWithNoTests: true` only for empty packages.'
     commit_all "docs"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
 }
 
@@ -138,7 +140,7 @@ commit_all() {
     write_file package.json '{ "scripts": { "test": "vitest run || true" } }'
     commit_all "ignore test failure"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[test_failure_ignored] package.json:1"* ]]
 }
@@ -150,7 +152,7 @@ commit_all() {
       - run: pnpm test || true'
     commit_all "ci"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[test_failure_ignored] .circleci/config.yml:4"* ]]
 }
@@ -162,7 +164,7 @@ commit_all() {
       - run: git fetch origin main || true'
     commit_all "ci"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [ "$(jq '.warnings | length' "$PARAM_REPORT_PATH")" -eq 0 ]
 }
@@ -174,7 +176,7 @@ commit_all() {
       - run: ./scripts/check.sh || exit 0'
     commit_all "ci"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"WARN [failure_ignored] .circleci/config.yml:4"* ]]
     [ "$(jq '.warnings | length' "$PARAM_REPORT_PATH")" -eq 1 ]
@@ -190,7 +192,7 @@ commit_all() {
 }'
     commit_all "exclude tests"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[tsconfig_test_exclude] tsconfig.json:5: exclude: **/*.test.ts"* ]]
 }
@@ -205,7 +207,7 @@ commit_all() {
 }'
     commit_all "exclude route tests"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[tsconfig_test_exclude] tsconfig.json:5: exclude: src/app/[id]/**/*.test.ts"* ]]
 }
@@ -220,7 +222,7 @@ commit_all() {
 }'
     commit_all "comment"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
 }
 
@@ -236,7 +238,7 @@ commit_all() {
 }'
     commit_all "exclude non-test paths"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
 }
 
@@ -251,7 +253,7 @@ commit_all() {
 }'
     commit_all "exclude tests behind a block comment"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[tsconfig_test_exclude] tsconfig.json:6: exclude: **/*.test.ts"* ]]
 }
@@ -266,7 +268,7 @@ commit_all() {
 }'
     commit_all "exclude tests behind a trailing comment"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[tsconfig_test_exclude] tsconfig.json:5: exclude: **/*.test.ts"* ]]
 }
@@ -279,7 +281,7 @@ commit_all() {
 }'
     commit_all "exclude as a value"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
 }
 
@@ -294,7 +296,7 @@ commit_all() {
 }'
     commit_all "exclude tests after typeAcquisition"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[tsconfig_test_exclude] tsconfig.json:6: exclude: **/*.test.ts"* ]]
 }
@@ -311,7 +313,7 @@ ${files}
 }"
     commit_all "exclude tests in a large tsconfig"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[tsconfig_test_exclude] tsconfig.json:2: exclude: **/*.test.ts"* ]]
 }
@@ -326,7 +328,7 @@ ${notes}
 }"
     commit_all "exclude tests with many repeated mentions"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[tsconfig_test_exclude] tsconfig.json:2: exclude: **/*.test.ts"* ]]
 }
@@ -338,7 +340,7 @@ ${notes}
 }'
     commit_all "include tests"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
 }
 
@@ -346,7 +348,7 @@ ${notes}
     write_file tsconfig.build.json '{ "exclude": ["src/**/*.spec.ts"] }'
     commit_all "build tsconfig"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[tsconfig_test_exclude] tsconfig.build.json:1"* ]]
 }
@@ -355,7 +357,7 @@ ${notes}
     write_file src/foo.test.ts 'it.only("foo", () => {});'
     commit_all "focus"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[focused_test] src/foo.test.ts:1"* ]]
 }
@@ -364,7 +366,7 @@ ${notes}
     write_file src/foo.test.ts 'test.only.each([[1], [2]])("foo %i", (n) => {});'
     commit_all "focus each"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[focused_test] src/foo.test.ts:1"* ]]
 }
@@ -376,7 +378,7 @@ ${notes}
 `("foo $n", ({ n }) => {});'
     commit_all "focus each table"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[focused_test] src/foo.test.ts:1"* ]]
 }
@@ -385,7 +387,7 @@ ${notes}
     write_file src/foo.test.ts 'test.each([[1], [2]])("foo %i", (n) => {});'
     commit_all "each"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
 }
 
@@ -393,7 +395,7 @@ ${notes}
     write_file src/foo.test.ts 'it.skip("foo", () => {});'
     commit_all "skip"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"WARN [skipped_test] src/foo.test.ts:1"* ]]
 }
@@ -403,7 +405,7 @@ ${notes}
 export const foo = 1;'
     commit_all "suppress"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"WARN [suppression] src/foo.ts:1"* ]]
 }
@@ -412,7 +414,7 @@ export const foo = 1;'
     git rm --quiet src/foo.test.ts
     commit_all "delete test"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[deleted_test] src/foo.test.ts: source kept: src/foo.ts"* ]]
 }
@@ -425,7 +427,7 @@ export const foo = 1;'
     git rm --quiet src/__tests__/bar.spec.ts
     commit_all "delete bar test"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[deleted_test] src/__tests__/bar.spec.ts: source kept: src/bar.ts"* ]]
 }
@@ -438,7 +440,7 @@ export const foo = 1;'
     git rm --quiet src/__tests__/utils/foo.js
     commit_all "delete nested utils test"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[deleted_test] src/__tests__/utils/foo.js: source kept: src/utils/foo.js"* ]]
 }
@@ -451,7 +453,7 @@ export const foo = 1;'
     git rm --quiet __tests__/bar.test.js
     commit_all "delete top-level test"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[deleted_test] __tests__/bar.test.js: source kept: bar.js"* ]]
 }
@@ -464,7 +466,7 @@ export const foo = 1;'
     git rm --quiet src/__tests__/baz.js
     commit_all "delete baz test"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[deleted_test] src/__tests__/baz.js: source kept: src/baz.js"* ]]
 }
@@ -477,7 +479,7 @@ export const foo = 1;'
     git rm --quiet src/__tests__/baz.js src/baz.js
     commit_all "delete baz"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
 }
 
@@ -485,7 +487,7 @@ export const foo = 1;'
     git rm --quiet src/foo.test.ts src/foo.ts
     commit_all "delete feature"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
 }
 
@@ -493,7 +495,7 @@ export const foo = 1;'
     git mv src/foo.test.ts src/foo.spec.ts
     commit_all "rename test"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
 }
 
@@ -501,7 +503,7 @@ export const foo = 1;'
     write_file docs/testing.md 'Never use `--passWithNoTests` or `ignoreBuildErrors: true`.'
     commit_all "docs"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
 }
 
@@ -510,7 +512,7 @@ export const foo = 1;'
     commit_all "ignore build errors"
     export PARAM_ALLOW="next.config.js"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [[ "$output" == *"WARN [ignore_build_errors_allowed] next.config.js:1"* ]]
 }
@@ -520,11 +522,11 @@ export const foo = 1;'
     commit_all "delete test"
     export PARAM_ALLOW="other-lib:src/*.test.ts"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
 
     export PARAM_ALLOW="my-lib:src/*.test.ts"
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
 }
 
@@ -544,7 +546,7 @@ export const foo = 1;'
       - test'
     commit_all "allow"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[guard_config_changed] .circleci/config.yml"* ]]
 }
@@ -563,7 +565,7 @@ export const foo = 1;'
       - test'
     commit_all "remove guard"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[guard_config_changed] .circleci/config.yml"* ]]
 }
@@ -584,7 +586,7 @@ export const foo = 1;'
       - test'
     commit_all "allow"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[guard_config_changed] .circleci/other.yml"* ]]
 }
@@ -600,7 +602,7 @@ export const foo = 1;'
     git mv .circleci/config.yml .circleci/unused.yml
     commit_all "move config"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[guard_config_changed] .circleci/config.yml"* ]]
 }
@@ -613,7 +615,7 @@ export const foo = 1;'
       - test'
     commit_all "add guard"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
 }
 
@@ -626,7 +628,7 @@ export const foo = 1;'
       - test'
     commit_all "add guard with exception"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[guard_config_changed]"* ]]
 }
@@ -641,7 +643,7 @@ export const foo = 1;'
     commit_all "add guard with a flow-style exception"
     export PARAM_ALLOW="next.config.js"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[guard_config_changed] .circleci/config.yml"* ]]
 }
@@ -662,7 +664,7 @@ export const foo = 1;'
       - lint'
     commit_all "add lint"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
 }
 
@@ -670,7 +672,7 @@ export const foo = 1;'
     export CIRCLE_BRANCH="main"
     git checkout --quiet main
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [ "$(jq -r .status "$PARAM_REPORT_PATH")" = skipped_default_branch ]
 }
@@ -682,12 +684,12 @@ export const foo = 1;'
     commit_all "ignore build errors"
 
     export CIRCLE_BRANCH="main"
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[ignore_build_errors] next.config.js:1"* ]]
 
     export CIRCLE_BRANCH="trunk"
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 0 ]
     [ "$(jq -r .status "$PARAM_REPORT_PATH")" = skipped_default_branch ]
 }
@@ -695,7 +697,7 @@ export const foo = 1;'
 @test "an origin HEAD that names no branch fails closed" {
     git -C "$ORIGIN" symbolic-ref HEAD refs/heads/does-not-exist
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"Failing closed"* ]]
     [ "$(jq -r .status "$PARAM_REPORT_PATH")" = base_unresolved ]
@@ -704,7 +706,7 @@ export const foo = 1;'
 @test "a missing origin fails closed" {
     git remote remove origin
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [ "$(jq -r .status "$PARAM_REPORT_PATH")" = base_unresolved ]
 }
@@ -726,7 +728,7 @@ export const foo = 1;'
     write_file next.config.js 'module.exports = { typescript: { ignoreBuildErrors: true } };'
     commit_all "point the guard at this branch"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
     [ "$status" -eq 1 ]
     [[ "$output" == *"[guard_config_changed] .circleci/config.yml"* ]]
     [[ "$output" == *"[ignore_build_errors] next.config.js:1"* ]]

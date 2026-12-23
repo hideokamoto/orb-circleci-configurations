@@ -5,6 +5,8 @@
 # circleci / GitHub の API には出ない（curl は stub 化しない: token 欠如で
 # API 呼び出しより前に finish する経路だけを見る）。
 
+load test_helper
+
 setup() {
   REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)"
   WORK="$(mktemp -d)"
@@ -35,7 +37,7 @@ teardown() {
 @test "audit_deps.sh detects pnpm from pnpm-lock.yaml and runs pnpm audit" {
   printf '{"name":"fixture"}\n' >package.json
   touch pnpm-lock.yaml
-  run bash "${REPO_ROOT}/src/scripts/audit_deps.sh"
+  run_step "${REPO_ROOT}/src/scripts/audit_deps.sh"
   [ "$status" -eq 0 ]
   echo "$output" | grep -q 'package manager: pnpm'
   grep -q "DEP_AUDIT_PM='pnpm'" "$BASH_ENV"
@@ -46,7 +48,7 @@ teardown() {
 @test "audit_deps.sh detects npm from package-lock.json and runs npm audit" {
   printf '{"name":"fixture"}\n' >package.json
   touch package-lock.json
-  run bash "${REPO_ROOT}/src/scripts/audit_deps.sh"
+  run_step "${REPO_ROOT}/src/scripts/audit_deps.sh"
   [ "$status" -eq 0 ]
   echo "$output" | grep -q 'package manager: npm'
   grep -q "DEP_AUDIT_PM='npm'" "$BASH_ENV"
@@ -58,7 +60,7 @@ teardown() {
   printf '{"name":"fixture"}\n' >package.json
   touch package-lock.json
   printf '#!/usr/bin/env bash\necho "npm $*" >>"%s"\nexit 1\n' "$STUB_LOG" >"${STUBBIN}/npm"
-  run bash "${REPO_ROOT}/src/scripts/audit_deps.sh"
+  run_step "${REPO_ROOT}/src/scripts/audit_deps.sh"
   [ "$status" -eq 1 ]
   grep -q "DEP_AUDIT_RESULT='failed'" "$BASH_ENV"
 }
@@ -69,13 +71,13 @@ teardown() {
   printf '{"name":"fixture"}\n' >package.json
   touch package-lock.json
   printf '#!/usr/bin/env bash\necho "npm $*" >>"%s"\nexit 1\n' "$STUB_LOG" >"${STUBBIN}/npm"
-  run bash -eo pipefail "${REPO_ROOT}/src/scripts/audit_deps.sh"
+  run_step "${REPO_ROOT}/src/scripts/audit_deps.sh"
   [ "$status" -eq 1 ]
   grep -q "DEP_AUDIT_RESULT='failed'" "$BASH_ENV"
 }
 
 @test "audit_deps.sh fails when nothing identifies a package manager" {
-  run bash "${REPO_ROOT}/src/scripts/audit_deps.sh"
+  run_step "${REPO_ROOT}/src/scripts/audit_deps.sh"
   [ "$status" -eq 2 ]
   echo "$output" | grep -q 'cannot pick a package manager'
   [ ! -s "$STUB_LOG" ]
@@ -83,7 +85,7 @@ teardown() {
 
 @test "audit_deps.sh fails explicitly when package.json has no lockfile, without exporting DEP_AUDIT_PM" {
   printf '{"name":"fixture"}\n' >package.json
-  run bash "${REPO_ROOT}/src/scripts/audit_deps.sh"
+  run_step "${REPO_ROOT}/src/scripts/audit_deps.sh"
   [ "$status" -eq 2 ]
   echo "$output" | grep -q 'requires a lockfile'
   [ ! -s "$STUB_LOG" ]
@@ -97,7 +99,7 @@ teardown() {
 @test "audit_deps.sh fails explicitly when DEP_AUDIT_PM_OVERRIDE=npm has no lockfile, without exporting DEP_AUDIT_PM" {
   export DEP_AUDIT_PM_OVERRIDE=npm
   printf '{"name":"fixture"}\n' >package.json
-  run bash "${REPO_ROOT}/src/scripts/audit_deps.sh"
+  run_step "${REPO_ROOT}/src/scripts/audit_deps.sh"
   [ "$status" -eq 2 ]
   echo "$output" | grep -q 'requires a lockfile'
   [ ! -s "$STUB_LOG" ]
@@ -107,7 +109,7 @@ teardown() {
 @test "audit_deps.sh detects yarn from yarn.lock even with a package.json present, and refuses to audit it" {
   printf '{"name":"fixture"}\n' >package.json
   touch yarn.lock
-  run bash "${REPO_ROOT}/src/scripts/audit_deps.sh"
+  run_step "${REPO_ROOT}/src/scripts/audit_deps.sh"
   [ "$status" -eq 2 ]
   echo "$output" | grep -q 'package manager: yarn'
   echo "$output" | grep -q 'is not supported'
@@ -117,7 +119,7 @@ teardown() {
 @test "audit_deps.sh detects bun from bun.lock even with a package.json present, and refuses to audit it" {
   printf '{"name":"fixture"}\n' >package.json
   touch bun.lock
-  run bash "${REPO_ROOT}/src/scripts/audit_deps.sh"
+  run_step "${REPO_ROOT}/src/scripts/audit_deps.sh"
   [ "$status" -eq 2 ]
   echo "$output" | grep -q 'package manager: bun'
   echo "$output" | grep -q 'is not supported'
@@ -127,7 +129,7 @@ teardown() {
 @test "audit_deps.sh prefers npm's own lockfile over a coexisting yarn.lock" {
   printf '{"name":"fixture"}\n' >package.json
   touch package-lock.json yarn.lock
-  run bash "${REPO_ROOT}/src/scripts/audit_deps.sh"
+  run_step "${REPO_ROOT}/src/scripts/audit_deps.sh"
   [ "$status" -eq 0 ]
   echo "$output" | grep -q 'package manager: npm'
   grep -qx 'npm audit --audit-level=high' "$STUB_LOG"
@@ -153,14 +155,14 @@ case "$url" in
 esac
 EOF
   chmod +x "${STUBBIN}/curl"
-  run bash -eo pipefail "${REPO_ROOT}/src/scripts/chunk_audit_fix.sh"
+  run_step "${REPO_ROOT}/src/scripts/chunk_audit_fix.sh"
   [ "$status" -eq 0 ]
   echo "$output" | grep -q 'Chunk に修正 PR の作成を依頼しました'
   grep -q 'CHUNK_AUDIT_FIX_SUMMARY' "$BASH_ENV"
 }
 
 @test "chunk_audit_fix.sh skips cleanly when CIRCLE_TOKEN is unset" {
-  run bash "${REPO_ROOT}/src/scripts/chunk_audit_fix.sh"
+  run_step "${REPO_ROOT}/src/scripts/chunk_audit_fix.sh"
   [ "$status" -eq 0 ]
   echo "$output" | grep -q 'CIRCLE_TOKEN'
   grep -q 'CHUNK_AUDIT_FIX_SUMMARY' "$BASH_ENV"
@@ -169,7 +171,7 @@ EOF
 @test "chunk_audit_fix.sh skips cleanly when DEP_AUDIT_PM is unset" {
   export CIRCLE_TOKEN=dummy GITHUB_TOKEN=dummy
   unset DEP_AUDIT_PM
-  run bash "${REPO_ROOT}/src/scripts/chunk_audit_fix.sh"
+  run_step "${REPO_ROOT}/src/scripts/chunk_audit_fix.sh"
   [ "$status" -eq 0 ]
   echo "$output" | grep -q 'DEP_AUDIT_PM'
   grep -q 'CHUNK_AUDIT_FIX_SUMMARY' "$BASH_ENV"
@@ -182,7 +184,7 @@ EOF
   export PATH="${npm_only}:/usr/bin:/bin"
   printf '{"packageManager":"pnpm@npm:evil-pkg@1.0.0"}\n' >package.json
   touch pnpm-lock.yaml
-  run bash "${REPO_ROOT}/src/scripts/audit_deps.sh"
+  run_step "${REPO_ROOT}/src/scripts/audit_deps.sh"
   [ "$status" -eq 2 ]
   echo "$output" | grep -q 'must pin an exact pnpm version'
   ! grep -qx 'pnpm audit --audit-level=high' "$STUB_LOG"
@@ -195,7 +197,7 @@ EOF
   export PATH="${npm_only}:/usr/bin:/bin"
   printf '{}\n' >package.json
   touch pnpm-lock.yaml
-  run bash "${REPO_ROOT}/src/scripts/audit_deps.sh"
+  run_step "${REPO_ROOT}/src/scripts/audit_deps.sh"
   [ "$status" -eq 2 ]
   echo "$output" | grep -q 'must pin an exact pnpm version'
 }
@@ -206,7 +208,7 @@ EOF
   # alone (left over from the successful audit) must not be enough to
   # trigger Chunk.
   export CIRCLE_TOKEN=dummy GITHUB_TOKEN=dummy DEP_AUDIT_PM=npm DEP_AUDIT_RESULT=success
-  run bash "${REPO_ROOT}/src/scripts/chunk_audit_fix.sh"
+  run_step "${REPO_ROOT}/src/scripts/chunk_audit_fix.sh"
   [ "$status" -eq 0 ]
   echo "$output" | grep -q 'DEP_AUDIT_RESULT'
   grep -q 'CHUNK_AUDIT_FIX_SUMMARY' "$BASH_ENV"
