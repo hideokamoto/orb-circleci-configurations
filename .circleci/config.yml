@@ -45,14 +45,15 @@ jobs:
           name: Check boolean environment parameters are tested with "1"
           command: bash .circleci/scripts/check-bool-env-tests.sh
 
-  # tag_regex, deploy_tag_glob, and the CircleCI CLI pin are copied.
+  # tag_regex, deploy_tag_glob, the CircleCI CLI pin, and the shell functions
+  # that several scripts need are copied.
   # Fail when the copies diverge.
   check-shared-defaults:
     executor: orb-tools/default
     steps:
       - checkout
       - run:
-          name: Check shared parameter defaults match
+          name: Check shared parameter defaults and functions match
           command: bash .circleci/scripts/check-shared-defaults.sh
 
   # Model-checks specs/wporg_svn_deploy.qnt (the wporg_svn_deploy command

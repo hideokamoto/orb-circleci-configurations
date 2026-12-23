@@ -134,7 +134,7 @@ yamllint -c .yamllint src .circleci
 # Check that boolean parameters passed to scripts are tested with "1"
 bash .circleci/scripts/check-bool-env-tests.sh
 
-# Check that copied parameter defaults still match
+# Check that copied parameter defaults and shell functions still match
 bash .circleci/scripts/check-shared-defaults.sh
 ```
 
@@ -144,8 +144,14 @@ bash .circleci/scripts/check-shared-defaults.sh
 
 A boolean parameter placed in a run step's `environment:` reaches the script
 as `"1"` / `"0"`, not `"true"` / `"false"`, so scripts accept both forms
-(`case ... in 1 | true)`). `check-bool-env-tests` fails when such a parameter
-has no BATS test in `src/tests/<script>.bats` that sets it to `"1"`. `.circleci/test-deploy.yml` is injected with the packed orb and runs
+(`is_true`). `check-bool-env-tests` fails when such a parameter
+has no BATS test in `src/tests/<script>.bats` that sets it to `"1"`.
+
+Each script is inlined into its run step on its own, so scripts cannot share a
+file. A function that several scripts need, such as `is_true`, is copied into
+each of them, and `check-shared-defaults` fails when the copies differ.
+
+`.circleci/test-deploy.yml` is injected with the packed orb and runs
 integration-style jobs against real orb components (see
 `test_base_pinned_executor` / `test_trivy_executor`) before any dev or
 production publish.

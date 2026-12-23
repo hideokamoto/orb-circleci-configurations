@@ -16,6 +16,15 @@ set -euo pipefail
 # environment variable at a stub so no real CLI call is made.
 CIRCLECI_CLI="${CIRCLECI_CLI:-/usr/bin/circleci}"
 
+# Returns 0 when $1 is a true boolean parameter: "1", as CircleCI renders it
+# in a run step's environment, or "true", as direct and test calls pass it.
+is_true() {
+  case "${1:-}" in
+    1 | true) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # export_to_bash_env: append "export NAME=<value>" to $BASH_ENV, serializing
 # the value with `printf %q` first so it survives a later
 # `source "$BASH_ENV"` (run by every subsequent step in the job, in a fresh
@@ -263,17 +272,10 @@ deploy_marker_update() {
   # Any other failure (auth, connectivity, a malformed request, ...) must
   # still propagate: swallowing those unconditionally would hide real
   # problems behind a misleading "nothing to reconcile" success.
-  # CircleCI renders a boolean parameter placed in `environment:` as "1"/"0"
-  # (the official circleci/aws-cli orb tests its *_BOOL_* vars with
-  # `-eq 1`), while direct/test invocations pass "true"/"false".
-  case "${PARAM_TOLERATE_MISSING:-false}" in
-    1 | true)
-      if marker_missing_or_resolved "$cli_output"; then
-        echo "marker already resolved or not found -- nothing to reconcile"
-        return 0
-      fi
-      ;;
-  esac
+  if is_true "${PARAM_TOLERATE_MISSING:-}" && marker_missing_or_resolved "$cli_output"; then
+    echo "marker already resolved or not found -- nothing to reconcile"
+    return 0
+  fi
 
   return 1
 }

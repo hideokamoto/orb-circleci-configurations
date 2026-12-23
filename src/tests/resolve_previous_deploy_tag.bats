@@ -21,6 +21,8 @@
 # those tests stay focused on what they're each named for rather than
 # incidentally depending on this fix too.
 
+load test_helper
+
 # Runs before every @test. Builds an isolated scratch git repository (so
 # tests never touch this orb repo's own history), points CIRCLECI_CLI at a
 # stub standing in for the build-agent CLI at /usr/bin/circleci, points
@@ -127,8 +129,7 @@ read_bash_env_var() {
     git tag "2026.03.01-9999999" # current release
     export RELEASE_TAG="2026.03.01-9999999"
 
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 0 ]
 
     [ "$(read_bash_env_var PREV_RELEASE_TAG)" = "2026.03.01-1111111" ]
@@ -150,8 +151,7 @@ read_bash_env_var() {
 
     export RELEASE_TAG="2026.04.01-3000000"
 
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 0 ]
 
     [ "$(read_bash_env_var PREV_RELEASE_TAG)" = "2026.04.01-2000000" ]
@@ -170,8 +170,7 @@ read_bash_env_var() {
     git tag "2026.08.01-c2c2c2c" # current release
     export RELEASE_TAG="2026.08.01-c2c2c2c"
 
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 0 ]
 
     [ "$(read_bash_env_var PREV_RELEASE_TAG)" = "2026.08.01-c1c1c1c" ]
@@ -192,8 +191,7 @@ read_bash_env_var() {
     git tag "2026.09.22-2222222" # rerun from start on the next day, same commit
     export RELEASE_TAG="2026.09.21-2222222"
 
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 0 ]
 
     [ "$(read_bash_env_var PREV_RELEASE_TAG)" = "2026.09.20-1111111" ]
@@ -208,8 +206,7 @@ read_bash_env_var() {
     git tag "2026.09.22-2222222"
     export RELEASE_TAG="2026.09.22-2222222"
 
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 0 ]
 
     [ "$(read_bash_env_var PREV_RELEASE_TAG)" = "2026.09.20-1111111" ]
@@ -222,8 +219,7 @@ read_bash_env_var() {
     git tag "2026.09.22-1111111"
     export RELEASE_TAG="2026.09.21-1111111"
 
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 0 ]
 
     [ -z "$(read_bash_env_var PREV_RELEASE_TAG)" ]
@@ -235,8 +231,7 @@ read_bash_env_var() {
     git tag "2026.05.01-abc0000"
     export RELEASE_TAG="2026.05.01-abc0000"
 
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 0 ]
 
     ! grep -q 'PREV_RELEASE_TAG' "${BASH_ENV}" || false
@@ -255,8 +250,7 @@ read_bash_env_var() {
     git tag "2026.06.01-mmmmerg"
     export RELEASE_TAG="2026.06.01-mmmmerg"
 
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 0 ]
 
     [ "$(read_bash_env_var PREV_RELEASE_TAG)" = "2026.06.01-0000abc" ]
@@ -266,8 +260,7 @@ read_bash_env_var() {
     make_commit "c1"
     unset RELEASE_TAG
 
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 1 ]
     [[ "$output" == *'$RELEASE_TAG is not set'* ]]
 }
@@ -283,8 +276,7 @@ read_bash_env_var() {
     export PARAM_OUTPUT_ENV="MY_PREV_TAG"
     export MY_RELEASE_TAG="2026.07.01-bbbbbbb"
 
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 0 ]
 
     [ "$(read_bash_env_var MY_PREV_TAG)" = "2026.07.01-aaaaaaa" ]
@@ -304,8 +296,7 @@ read_bash_env_var() {
     export PARAM_TAG_REGEX='.*'
     export RELEASE_TAG="release.1"
 
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 0 ]
 
     [ "$(read_bash_env_var PREV_RELEASE_TAG)" = "releaseX1" ]
@@ -317,8 +308,7 @@ read_bash_env_var() {
     export RELEASE_TAG="2026.09.01-abc0000"
     export PARAM_OUTPUT_ENV='PREV_TAG; rm -rf /tmp/should-not-run'
 
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 1 ]
     [[ "$output" == *"not a safe environment variable name"* ]]
     [ ! -s "${BASH_ENV}" ]
@@ -330,8 +320,7 @@ read_bash_env_var() {
     export RELEASE_TAG="2026.09.02-abc0000"
     export PARAM_OUTPUT_ENV='prev_release_tag'
 
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 1 ]
     [[ "$output" == *"not a safe environment variable name"* ]]
     [ ! -s "${BASH_ENV}" ]
@@ -352,8 +341,7 @@ read_bash_env_var() {
     export PARAM_TAG_REGEX='[' # unbalanced bracket expression: not a valid ERE
     export RELEASE_TAG="2026.09.10-def0000"
 
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 1 ]
     [[ "$output" == *"not a valid extended regular expression"* ]]
     [ ! -s "${BASH_ENV}" ]
@@ -376,8 +364,7 @@ read_bash_env_var() {
     export PARAM_TAG_REGEX='deploy-[0-9a-f]{7}'
     export RELEASE_TAG="deploy-2222222"
 
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 0 ]
 
     [ "$(read_bash_env_var PREV_RELEASE_TAG)" = "deploy-1111111" ]
@@ -408,8 +395,7 @@ read_bash_env_var() {
     export PARAM_TAG_REGEX='-?2026\.09\.10-nightly-[0-9a-f]{7}'
     export RELEASE_TAG="2026.09.10-nightly-def0000"
 
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 0 ]
 
     [ "$(read_bash_env_var PREV_RELEASE_TAG)" = "2026.09.10-nightly-abc0000" ]
@@ -435,8 +421,7 @@ read_bash_env_var() {
     export PARAM_TAG_REGEX='.*'
     export RELEASE_TAG="release-current"
 
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 0 ]
 
     [ "$(read_bash_env_var PREV_RELEASE_TAG)" = 'evil-$(touch${IFS}INJECTED)-tag' ]

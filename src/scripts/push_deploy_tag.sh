@@ -8,11 +8,8 @@ set -euo pipefail
 # so BATS tests can redirect it to a stub.
 CIRCLECI_CLI="${CIRCLECI_CLI:-/usr/bin/circleci}"
 
-# is_true
-#
-# Args: $1 - a boolean parameter value as CircleCI renders it into a run
-#   step's environment ("1"/"0"), or "true"/"false".
-# Returns: 0 when the value is 1 or true, 1 otherwise.
+# Returns 0 when $1 is a true boolean parameter: "1", as CircleCI renders it
+# in a run step's environment, or "true", as direct and test calls pass it.
 is_true() {
     case "${1:-}" in
         1 | true) return 0 ;;
@@ -176,23 +173,8 @@ push_deploy_tag() {
     return "${push_status}"
 }
 
-# main
-#
-# Entry point run when this script is executed directly (as opposed to
-# being sourced by the bats-core test suite). Delegates to
-# push_deploy_tag().
-# Arguments:
-#   None.
-# Outputs:
-#   None of its own; see push_deploy_tag().
-# Returns:
-#   The exit status of push_deploy_tag().
-main() {
-    push_deploy_tag
-}
-
 # Will not run if sourced for bats-core tests.
 ORB_TEST_ENV="bats-core"
 if [ "${0#*"$ORB_TEST_ENV"}" = "$0" ]; then
-    main
+    push_deploy_tag
 fi

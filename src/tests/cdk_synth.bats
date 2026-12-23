@@ -5,6 +5,8 @@
 # that the full-path CircleCI CLI ($CIRCLECI_CLI) is used instead of a bare
 # `circleci` (cimg/base and other minimal executors don't put one on PATH).
 
+load test_helper
+
 # bats-core hook run before every @test in this file.
 #
 # Arguments:
@@ -158,8 +160,11 @@ teardown() {
   export PARAM_REGION_PLACEHOLDER="us-east-1"
   export PARAM_SYNTH_SCRIPT="synth"
   export PARAM_PKG_MANAGER="fake_pkg_manager"
+  export -f fake_pkg_manager
+  export CALL_LOG
 
-  main
+  run_step "$SCRIPT"
+  [ "$status" -eq 0 ]
 
   run cat "$CALL_LOG"
   [ "$status" -eq 0 ]

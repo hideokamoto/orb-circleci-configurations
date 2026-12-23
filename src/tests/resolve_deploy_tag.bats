@@ -1,5 +1,7 @@
 #!/usr/bin/env bats
 
+load test_helper
+
 # Build the per-test fixture: a PATH-prepended bin dir with a stub for
 # `circleci-agent` (records its args to $HALT_LOG) plus a stub CLI
 # (implements only `env subst`, echoing its argument back verbatim) that
@@ -91,7 +93,7 @@ teardown() {
 }
 
 @test "halts via circleci-agent when no tag matches the commit" {
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
 
     [ "$status" -eq 0 ]
     [ -f "$HALT_LOG" ]
@@ -102,7 +104,7 @@ teardown() {
 @test "does not halt when halt_if_missing is false and no tag matches" {
     export PARAM_HALT_IF_MISSING="false"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
 
     [ "$status" -eq 0 ]
     [ ! -f "$HALT_LOG" ]
@@ -112,7 +114,7 @@ teardown() {
 @test "halts when halt_if_missing is \"1\" (how CircleCI renders a true boolean in environment)" {
     export PARAM_HALT_IF_MISSING="1"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
 
     [ "$status" -eq 0 ]
     [ -f "$HALT_LOG" ]
@@ -122,7 +124,7 @@ teardown() {
 @test "does not halt when halt_if_missing is \"0\" (how CircleCI renders a false boolean in environment)" {
     export PARAM_HALT_IF_MISSING="0"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
 
     [ "$status" -eq 0 ]
     [ ! -f "$HALT_LOG" ]
@@ -133,7 +135,7 @@ teardown() {
     git tag 2026.09.03-aaaaaaa
     git tag not-a-release-tag
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
 
     [ "$status" -eq 0 ]
     [ ! -f "$HALT_LOG" ]
@@ -144,7 +146,7 @@ teardown() {
     git tag release-v9
     git tag 2026.01.01-1234567
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
 
     [ "$status" -eq 0 ]
     grep -q 'export RELEASE_TAG=2026.01.01-1234567' "$BASH_ENV"
@@ -154,7 +156,7 @@ teardown() {
 @test "falls back to CIRCLE_SHA1 when commit parameter is empty" {
     git tag 2026.05.05-deadbee
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
 
     [ "$status" -eq 0 ]
     grep -q 'export RELEASE_TAG=2026.05.05-deadbee' "$BASH_ENV"
@@ -164,7 +166,7 @@ teardown() {
     git tag 2026.05.05-deadbee
     export PARAM_OUTPUT_ENV="MY_TAG"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
 
     [ "$status" -eq 0 ]
     grep -q 'export MY_TAG=2026.05.05-deadbee' "$BASH_ENV"
@@ -180,7 +182,7 @@ teardown() {
     export PARAM_COMMIT="$SECOND_SHA"
     export CIRCLE_SHA1="0000000000000000000000000000000000000"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
 
     [ "$status" -eq 0 ]
     grep -q 'export RELEASE_TAG=2026.06.06-cafebee' "$BASH_ENV"
@@ -190,7 +192,7 @@ teardown() {
     git tag 2026.09.03-abcdef0
     export PARAM_TAG_REGEX='['
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
 
     [ "$status" -ne 0 ]
     [ ! -f "$HALT_LOG" ]
@@ -215,7 +217,7 @@ EOF
 
     export PARAM_TAG_REGEX='['
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
 
     [ "$status" -ne 0 ]
     [ ! -f "$FETCH_MARKER" ]
@@ -226,7 +228,7 @@ EOF
 
     export PARAM_TAG_REGEX='v1'
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
 
     [ "$status" -eq 0 ]
     [ -f "$HALT_LOG" ]
@@ -244,7 +246,7 @@ exec "$GIT_REAL" "\$@"
 EOF
     chmod +x "$BIN_DIR/git"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
 
     [ "$status" -ne 0 ]
     [ ! -f "$HALT_LOG" ]
@@ -255,7 +257,7 @@ EOF
     git tag 2026.09.03-abcdef0
     export PARAM_OUTPUT_ENV="BAD-NAME"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
 
     [ "$status" -ne 0 ]
     [ ! -f "$HALT_LOG" ]
@@ -266,7 +268,7 @@ EOF
     git tag 2026.09.03-abcdef0
     export PARAM_OUTPUT_ENV="1ABC"
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
 
     [ "$status" -ne 0 ]
     [ ! -f "$HALT_LOG" ]
@@ -283,7 +285,7 @@ EOF
 
     export PARAM_TAG_REGEX='^release-.*$'
 
-    run bash "$SCRIPT"
+    run_step "$SCRIPT"
 
     [ "$status" -eq 0 ]
     (

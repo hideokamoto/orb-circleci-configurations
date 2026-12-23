@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Returns 0 when $1 is a true boolean parameter: "1", as CircleCI renders it
+# in a run step's environment, or "true", as direct and test calls pass it.
+is_true() {
+    case "${1:-}" in
+        1 | true) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 # Runs `gh release create <tag> "$@"`, tolerating the race where another
 # job's `gh release create` for the same tag wins between our earlier
 # `gh release view` existence check and this call (both jobs can observe
@@ -92,18 +101,11 @@ create_github_release() {
         exit 1
     fi
 
-    # CircleCI renders a boolean parameter placed in `environment:` as
-    # "1"/"0" (the official circleci/aws-cli orb tests its *_BOOL_* vars
-    # with `-eq 1`), while direct/test invocations pass "true"/"false".
-    case "${PARAM_SKIP_IF_EXISTS}" in
-        1 | true)
-            if gh release view "${tag}" >/dev/null 2>&1; then
-                echo "Release ${tag} already exists; skipping."
-                circleci-agent step halt
-                return 0
-            fi
-            ;;
-    esac
+    if is_true "${PARAM_SKIP_IF_EXISTS}" && gh release view "${tag}" >/dev/null 2>&1; then
+        echo "Release ${tag} already exists; skipping."
+        circleci-agent step halt
+        return 0
+    fi
 
     notes_source_env="${PARAM_NOTES_SOURCE_ENV}"
     notes_source="${!notes_source_env:-}"
@@ -123,18 +125,8 @@ create_github_release() {
     fi
 }
 
-# Entry point invoked when this script is executed directly (not sourced
-# by bats-core; see the guard below).
-# Args: none.
-# Returns: the exit status of create_github_release.
-# Side effects: same as create_github_release (gh release view/create,
-#   possible circleci-agent step halt).
-main() {
-    create_github_release
-}
-
 # Will not run if sourced for bats-core tests.
 ORB_TEST_ENV="bats-core"
 if [ "${0#*"$ORB_TEST_ENV"}" = "$0" ]; then
-    main
+    create_github_release
 fi

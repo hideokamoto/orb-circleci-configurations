@@ -3,6 +3,8 @@
 # halt) when the HEAD commit message carries one of the skip-ci markers the
 # pre-orb template recognised, and continues otherwise.
 
+load test_helper
+
 setup() {
     REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)"
     SCRIPT="${REPO_ROOT}/src/scripts/halt_on_ci_skip_marker.sh"
@@ -35,16 +37,14 @@ commit_with_message() {
 
 @test "an ordinary commit message does not halt" {
     commit_with_message "feat: add a thing"
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 0 ]
     [ ! -f "${TEST_TMP}/agent_calls" ]
 }
 
 @test "[skip ci] in the subject halts the job" {
     commit_with_message "chore: bump [skip ci]"
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 0 ]
     [ "$(cat "${TEST_TMP}/agent_calls")" = "step halt" ]
 }
@@ -53,8 +53,7 @@ commit_with_message() {
     for marker in "[ci skip]" "circleci[skip]" "circleci:skip"; do
         rm -f "${TEST_TMP}/agent_calls"
         commit_with_message "docs: update ${marker}"
-        source "${SCRIPT}"
-        run main
+        run_step "${SCRIPT}"
         [ "$status" -eq 0 ]
         [ "$(cat "${TEST_TMP}/agent_calls")" = "step halt" ]
     done
@@ -62,16 +61,14 @@ commit_with_message() {
 
 @test "a marker in the commit body (not only the subject) halts the job" {
     commit_with_message "$(printf 'fix: something\n\nbody line\n[skip ci]')"
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 0 ]
     [ "$(cat "${TEST_TMP}/agent_calls")" = "step halt" ]
 }
 
 @test "a near-miss such as 'skip ci' without brackets does not halt" {
     commit_with_message "fix: do not skip ci checks"
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 0 ]
     [ ! -f "${TEST_TMP}/agent_calls" ]
 }
@@ -87,8 +84,7 @@ commit_with_message() {
     echo "$RANDOM" >>file.txt
     git add file.txt
     git commit -q -F "${TEST_TMP}/msg"
-    source "${SCRIPT}"
-    run main
+    run_step "${SCRIPT}"
     [ "$status" -eq 0 ]
     [ "$(cat "${TEST_TMP}/agent_calls")" = "step halt" ]
 }

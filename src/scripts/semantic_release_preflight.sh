@@ -37,14 +37,8 @@ preflight() {
   git fetch --tags origin
 }
 
-# Script entry point, run only when this file is executed directly (not
-# sourced by BATS -- see the ORB_TEST_ENV guard below).
-main() {
-  preflight
-}
-
 # Will not run if sourced for bats-core tests.
 ORB_TEST_ENV="bats-core"
 if [ "${0#*"$ORB_TEST_ENV"}" = "$0" ]; then
-    main
+    preflight
 fi

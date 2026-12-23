@@ -91,16 +91,8 @@ publish() {
   env -u BASH_ENV -u NODE_AUTH_TOKEN -u NPM_TOKEN bash -c "${cmd}"
 }
 
-# Script entry point, run only when this file is executed directly (not
-# sourced by BATS -- see the ORB_TEST_ENV guard below).
-#
-# Arguments: none. Side effects: delegates entirely to publish() above.
-main() {
-  publish
-}
-
 # Will not run if sourced for bats-core tests.
 ORB_TEST_ENV="bats-core"
 if [ "${0#*"$ORB_TEST_ENV"}" = "$0" ]; then
-    main
+    publish
 fi

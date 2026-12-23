@@ -4,6 +4,8 @@
 # calls are made through a stubbed CIRCLECI_CLI so no real
 # `circleci run release ...` call is ever attempted.
 
+load test_helper
+
 # setup: bats-core per-test hook. Builds an isolated fixture for each test
 # case -- a temp $BASH_ENV file, a stubbed CIRCLECI_CLI binary (with a
 # calls.log the tests assert against, and an optional STUB_OUTPUT /
@@ -122,7 +124,7 @@ teardown() {
   export PARAM_COMPONENT_NAME=""
   export PARAM_TARGET_VERSION=""
 
-  run deploy_marker_plan
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
 
   # deploy_marker_plan writes these via export_to_bash_env (printf %q
@@ -139,7 +141,7 @@ teardown() {
   export PARAM_COMPONENT_NAME=""
   export PARAM_TARGET_VERSION=""
 
-  run deploy_marker_plan
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
 
   grep -q '^run release plan orb-test-repo-wf-123 --environment-name=ci-validation --component-name=orb-test-repo --target-version=abcdef0123456789$' "$CLI_CALL_LOG"
@@ -151,7 +153,7 @@ teardown() {
   export PARAM_COMPONENT_NAME="svc"
   export PARAM_TARGET_VERSION="v2.3.4"
 
-  run deploy_marker_plan
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
 
   grep -q -- '--target-version=v2.3.4' "$CLI_CALL_LOG"
@@ -164,7 +166,7 @@ teardown() {
   export PARAM_COMPONENT_NAME='$MY_COMPONENT'
   export PARAM_TARGET_VERSION=""
 
-  run deploy_marker_plan
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
 
   grep -q -- '--component-name=subst-component' "$CLI_CALL_LOG"
@@ -256,10 +258,21 @@ teardown() {
   export PARAM_COMPONENT_NAME="svc"
   export PARAM_STATUS="RUNNING"
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
 
   grep -q '^run release update svc-wf-123 --status=RUNNING$' "$CLI_CALL_LOG"
+}
+
+@test "deploy_marker_update keeps the CLI's output in the job log on success" {
+  export PARAM_ACTION="update"
+  export PARAM_COMPONENT_NAME="svc"
+  export PARAM_STATUS="RUNNING"
+  export STUB_OUTPUT="release svc-wf-123 updated"
+
+  run_step "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$output" = "release svc-wf-123 updated" ]
 }
 
 @test "deploy_marker_update sends SUCCESS without a failure reason" {
@@ -267,7 +280,7 @@ teardown() {
   export PARAM_COMPONENT_NAME="svc"
   export PARAM_STATUS="SUCCESS"
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
 
   grep -q '^run release update svc-wf-123 --status=SUCCESS$' "$CLI_CALL_LOG"
@@ -279,7 +292,7 @@ teardown() {
   export PARAM_STATUS="SUCCESS"
   export DEPLOY_NAME="already-exported-name"
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
 
   grep -q '^run release update already-exported-name --status=SUCCESS$' "$CLI_CALL_LOG"
@@ -290,7 +303,7 @@ teardown() {
   export PARAM_COMPONENT_NAME="svc"
   export PARAM_STATUS="CANCELED"
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
 
   grep -q '^run release update svc-wf-123 --status=CANCELED$' "$CLI_CALL_LOG"
@@ -301,7 +314,7 @@ teardown() {
   export PARAM_COMPONENT_NAME="svc"
   export PARAM_STATUS="FAILED"
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
 
   grep -q -- '--failure-reason=Deployment failed' "$CLI_CALL_LOG"
@@ -313,7 +326,7 @@ teardown() {
   export PARAM_STATUS="FAILED"
   export FAILURE_REASON="wrangler deploy exited 1"
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
 
   grep -q -- '--failure-reason=wrangler deploy exited 1' "$CLI_CALL_LOG"
@@ -326,7 +339,7 @@ teardown() {
   export PARAM_FAILURE_REASON="explicit reason"
   export FAILURE_REASON="should not be used"
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
 
   grep -q -- '--failure-reason=explicit reason' "$CLI_CALL_LOG"
@@ -340,7 +353,7 @@ teardown() {
   PARAM_FAILURE_REASON="$(printf 'x%.0s' $(seq 1 600))"
   export PARAM_FAILURE_REASON
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
 
   logged_reason="$(grep -o -- '--failure-reason=.*' "$CLI_CALL_LOG")"
@@ -354,7 +367,7 @@ teardown() {
   export PARAM_STATUS="RUNNING"
   export FAILURE_REASON="should not appear"
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
 
   ! grep -q -- '--failure-reason' "$CLI_CALL_LOG" || false
@@ -365,7 +378,7 @@ teardown() {
   export PARAM_COMPONENT_NAME="svc"
   unset PARAM_STATUS || true
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -ne 0 ]
 }
 
@@ -377,7 +390,7 @@ teardown() {
   export STUB_EXIT_CODE="1"
   export STUB_OUTPUT="Error: release 'svc-wf-123' not found"
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
   echo "$output" | grep -q "already resolved or not found"
 }
@@ -390,7 +403,7 @@ teardown() {
   export STUB_EXIT_CODE="1"
   export STUB_OUTPUT="Error: release 'svc-wf-123' not found"
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
   echo "$output" | grep -q "already resolved or not found"
 }
@@ -403,7 +416,7 @@ teardown() {
   export STUB_EXIT_CODE="1"
   export STUB_OUTPUT="release svc-wf-123 is already resolved"
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
   echo "$output" | grep -q "already resolved or not found"
 }
@@ -416,7 +429,7 @@ teardown() {
   export STUB_EXIT_CODE="1"
   export STUB_OUTPUT="Error: exit status 1: Error: failed to call releases API: Cannot update the status of a release that has already completed"
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
   echo "$output" | grep -q "already resolved or not found"
 }
@@ -428,7 +441,7 @@ teardown() {
   export STUB_EXIT_CODE="1"
   export STUB_OUTPUT="Error: release 'svc-wf-123' not found"
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -ne 0 ]
 }
 
@@ -440,7 +453,7 @@ teardown() {
   export STUB_EXIT_CODE="1"
   export STUB_OUTPUT="Error: authentication failed: invalid API token"
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -ne 0 ]
   ! echo "$output" | grep -q "already resolved or not found" || false
 }
@@ -453,7 +466,7 @@ teardown() {
   export STUB_EXIT_CODE="1"
   export STUB_OUTPUT="Error: could not connect to api.circleci.com: connection refused"
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -ne 0 ]
   ! echo "$output" | grep -q "already resolved or not found" || false
 }
@@ -466,7 +479,7 @@ teardown() {
   export STUB_EXIT_CODE="1"
   export STUB_OUTPUT="Error: 400 Bad Request: invalid status transition"
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -ne 0 ]
   ! echo "$output" | grep -q "already resolved or not found" || false
 }
@@ -478,7 +491,7 @@ teardown() {
   export PARAM_TOLERATE_MISSING="true"
   export STUB_EXIT_CODE="1"
 
-  run deploy_marker_update
+  run_step "$SCRIPT"
   [ "$status" -ne 0 ]
   ! echo "$output" | grep -q "already resolved or not found" || false
 }
@@ -491,7 +504,7 @@ teardown() {
   export PARAM_COMPONENT_NAME="svc"
   export PARAM_TARGET_VERSION=""
 
-  run main
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
   grep -q '^run release plan svc-wf-123' "$CLI_CALL_LOG"
 }
@@ -501,7 +514,7 @@ teardown() {
   export PARAM_COMPONENT_NAME="svc"
   export PARAM_STATUS="RUNNING"
 
-  run main
+  run_step "$SCRIPT"
   [ "$status" -eq 0 ]
   grep -q '^run release update svc-wf-123 --status=RUNNING$' "$CLI_CALL_LOG"
 }
@@ -509,7 +522,7 @@ teardown() {
 @test "main rejects an unknown PARAM_ACTION" {
   export PARAM_ACTION="bogus"
 
-  run main
+  run_step "$SCRIPT"
   [ "$status" -ne 0 ]
   echo "$output" | grep -qi "unknown PARAM_ACTION"
 }

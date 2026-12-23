@@ -16,8 +16,9 @@ set -euo pipefail
 # can point this at a stub.
 CIRCLECI_CLI="${CIRCLECI_CLI:-/usr/bin/circleci}"
 
-# Arguments: $1 - semver version string.
-# Returns 0 when $1 is an exact version, not a range or dist-tag.
+# Succeeds when $1 is an exact SemVer 2.0.0 version (https://semver.org), not a
+# range, dist-tag, alias or empty string. npm resolves nothing else to exactly
+# that version, and `npm install pnpm@npm:evil` would install another package.
 is_exact_version() {
   local num='(0|[1-9][0-9]*)'
   local pre='(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'

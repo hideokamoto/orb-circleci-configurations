@@ -45,7 +45,8 @@ finish() {
 }
 
 # Call without command substitution: `http` writes the response body into
-# $HTTP_BODY and the status into $HTTP_STATUS of the calling shell.
+# $HTTP_BODY and the status into $HTTP_STATUS of the calling shell. When curl
+# itself fails, $HTTP_STATUS is 0 and $HTTP_BODY keeps its previous value.
 http() {
   local method="$1" url="$2" body="${3:-}"
   local -a args=(curl -sS -X "$method" -w $'\n%{http_code}')
@@ -57,7 +58,10 @@ http() {
     args+=(-H 'Content-Type: application/json' -d "$body")
   fi
   local resp
-  resp="$("${args[@]}" "$url")" || return 1
+  if ! resp="$("${args[@]}" "$url")"; then
+    HTTP_STATUS=0
+    return 0
+  fi
   HTTP_STATUS="${resp##*$'\n'}"
   HTTP_BODY="${resp%$'\n'*}"
 }
@@ -98,9 +102,7 @@ DEP_AUDIT_LEVEL="${DEP_AUDIT_LEVEL:-high}"
 open_fix_prs=''
 page=1
 while :; do
-  if ! http GET "https://api.github.com/repos/${REPO}/pulls?state=open&base=${BRANCH}&per_page=100&page=${page}"; then
-    HTTP_STATUS=0
-  fi
+  http GET "https://api.github.com/repos/${REPO}/pulls?state=open&base=${BRANCH}&per_page=100&page=${page}"
   if [[ "$HTTP_STATUS" != "200" ]]; then
     finish 0 "PR 一覧を取得できない (HTTP ${HTTP_STATUS}) ため、重複を避けて Chunk を起動していません"
   fi
@@ -123,16 +125,12 @@ if [[ -n "$open_fix_prs" ]]; then
 fi
 
 # ---- Resolve org / project / chunk definition -------------------------------
-if ! http GET "https://circleci.com/api/v2/project/gh/${REPO}"; then
-  HTTP_STATUS=0
-fi
+http GET "https://circleci.com/api/v2/project/gh/${REPO}"
 [[ "$HTTP_STATUS" == "200" ]] || finish 0 "CircleCI project を解決できない (HTTP ${HTTP_STATUS}) ため Chunk を起動していません"
 PROJECT_ID="$(jq -r '.id' <<<"$HTTP_BODY")"
 ORG_ID="$(jq -r '.organization_id' <<<"$HTTP_BODY")"
 
-if ! http GET "https://circleci.com/api/v2/projects/${PROJECT_ID}/pipeline-definitions"; then
-  HTTP_STATUS=0
-fi
+http GET "https://circleci.com/api/v2/projects/${PROJECT_ID}/pipeline-definitions"
 [[ "$HTTP_STATUS" == "200" ]] || finish 0 "pipeline definitions を取得できない (HTTP ${HTTP_STATUS}) ため Chunk を起動していません"
 DEFINITION_ID="$(jq -r --arg n "$CHUNK_DEFINITION_NAME" \
   '[.items[]? | select(.name == $n)][0].id // empty' <<<"$HTTP_BODY")"
@@ -144,25 +142,22 @@ fi
 # DEP_AUDIT_PM is guaranteed non-empty here (checked above).
 case "$DEP_AUDIT_PM" in
   pnpm)
-    FIX_PROMPT="The scheduled dependency audit (pnpm audit --audit-level=${DEP_AUDIT_LEVEL}) failed on branch ${BRANCH}. Fix it.
-1. Run \`pnpm install --frozen-lockfile\`, then \`pnpm audit --fix\` — it resolves most advisories mechanically. Re-run \`pnpm audit --audit-level=${DEP_AUDIT_LEVEL}\` to see what remains.
-2. For advisories pnpm could not fix: if the vulnerable package is a direct dependency, bump it; otherwise add an override for the vulnerable range mapped to the patched version, following this repository's existing pnpm version and override configuration (the \`pnpm.overrides\` field in package.json, or the \`overrides\` field in pnpm-workspace.yaml, whichever this repo already uses) rather than introducing a new location. Regenerate pnpm-lock.yaml only with \`pnpm install\` (never edit it by hand; never use npm or yarn) and keep the lockfile diff minimal — do not reformat unrelated entries.
-3. Commit with a message starting \`${FIX_PR_TITLE_PREFIX}\` and open a pull request against ${BRANCH} titled with the same prefix. Open it as soon as the audit passes. If you are running out of turns, commit whatever progress you have and open it as a draft PR instead, listing what remains — do not leave uncommitted work.
-4. In the PR description list each advisory (GHSA id, package, vulnerable and patched range), the change, and the final \`pnpm audit\` output. The PR's own CI runs the build and tests — do not spend turns on them unless a change goes beyond the manifest and lockfile.
-Change nothing unrelated. If the audit already exits 0, make no changes and report that."
+    FIX_STEPS="1. Run \`pnpm install --frozen-lockfile\`, then \`pnpm audit --fix\` — it resolves most advisories mechanically. Re-run \`pnpm audit --audit-level=${DEP_AUDIT_LEVEL}\` to see what remains.
+2. For advisories pnpm could not fix: if the vulnerable package is a direct dependency, bump it; otherwise add an override for the vulnerable range mapped to the patched version, following this repository's existing pnpm version and override configuration (the \`pnpm.overrides\` field in package.json, or the \`overrides\` field in pnpm-workspace.yaml, whichever this repo already uses) rather than introducing a new location. Regenerate pnpm-lock.yaml only with \`pnpm install\` (never edit it by hand; never use npm or yarn) and keep the lockfile diff minimal — do not reformat unrelated entries."
     ;;
   npm)
-    FIX_PROMPT="The scheduled dependency audit (npm audit --audit-level=${DEP_AUDIT_LEVEL}) failed on branch ${BRANCH}. Fix it.
-1. Run \`npm audit fix --package-lock-only\` first — it resolves most advisories mechanically. Re-run \`npm audit --audit-level=${DEP_AUDIT_LEVEL}\` to see what remains.
-2. For advisories npm could not fix: if the vulnerable package is a direct dependency, bump it; otherwise add an entry to \`overrides\` in package.json mapping the vulnerable package to the patched version (when an override conflicts with a direct dependency spec, use the direct dependency's spec as the override value). Regenerate package-lock.json only with \`npm install --package-lock-only\` (never edit it by hand) and keep the lockfile diff minimal — do not reformat unrelated entries.
-3. Commit with a message starting \`${FIX_PR_TITLE_PREFIX}\` and open a pull request against ${BRANCH} titled with the same prefix. Open it as soon as the audit passes. If you are running out of turns, commit whatever progress you have and open it as a draft PR instead, listing what remains — do not leave uncommitted work.
-4. In the PR description list each advisory (GHSA id, package, vulnerable and patched range), the change, and the final \`npm audit\` output. The PR's own CI runs the build and tests — do not spend turns on them unless a change goes beyond the manifest and lockfile.
-Change nothing unrelated. If the audit already exits 0, make no changes and report that."
+    FIX_STEPS="1. Run \`npm audit fix --package-lock-only\` first — it resolves most advisories mechanically. Re-run \`npm audit --audit-level=${DEP_AUDIT_LEVEL}\` to see what remains.
+2. For advisories npm could not fix: if the vulnerable package is a direct dependency, bump it; otherwise add an entry to \`overrides\` in package.json mapping the vulnerable package to the patched version (when an override conflicts with a direct dependency spec, use the direct dependency's spec as the override value). Regenerate package-lock.json only with \`npm install --package-lock-only\` (never edit it by hand) and keep the lockfile diff minimal — do not reformat unrelated entries."
     ;;
   *)
     finish 0 "'${DEP_AUDIT_PM}' はサポート対象外のパッケージマネージャーのため Chunk を起動していません（pnpm / npm のみ対応）"
     ;;
 esac
+FIX_PROMPT="The scheduled dependency audit (${DEP_AUDIT_PM} audit --audit-level=${DEP_AUDIT_LEVEL}) failed on branch ${BRANCH}. Fix it.
+${FIX_STEPS}
+3. Commit with a message starting \`${FIX_PR_TITLE_PREFIX}\` and open a pull request against ${BRANCH} titled with the same prefix. Open it as soon as the audit passes. If you are running out of turns, commit whatever progress you have and open it as a draft PR instead, listing what remains — do not leave uncommitted work.
+4. In the PR description list each advisory (GHSA id, package, vulnerable and patched range), the change, and the final \`${DEP_AUDIT_PM} audit\` output. The PR's own CI runs the build and tests — do not spend turns on them unless a change goes beyond the manifest and lockfile.
+Change nothing unrelated. If the audit already exits 0, make no changes and report that."
 
 # ---- Trigger the Chunk run ---------------------------------------------------
 payload="$(jq -n \
@@ -183,9 +178,7 @@ payload="$(jq -n \
     },
     stats: {prompt: $prompt, checkout_branch: $branch}
   }')"
-if ! http POST "https://circleci.com/api/v2/agents/org/${ORG_ID}/project/${PROJECT_ID}/runs" "$payload"; then
-  HTTP_STATUS=0
-fi
+http POST "https://circleci.com/api/v2/agents/org/${ORG_ID}/project/${PROJECT_ID}/runs" "$payload"
 if [[ "$HTTP_STATUS" != "200" && "$HTTP_STATUS" != "201" && "$HTTP_STATUS" != "202" ]]; then
   echo "$PREFIX trigger failed (HTTP ${HTTP_STATUS}): $HTTP_BODY"
   finish 1 "Chunk の起動に失敗しました (HTTP ${HTTP_STATUS})"

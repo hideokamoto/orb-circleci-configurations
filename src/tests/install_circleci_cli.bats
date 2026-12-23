@@ -6,6 +6,8 @@
 # (containing a fake "circleci" binary) stands in for the release asset, so
 # tar and sha256sum run for real against it.
 
+load test_helper
+
 #######################################
 # bats-core "setup" hook, run before every @test in this file.
 # Builds an isolated sandbox for install_circleci_cli.sh: a scratch
@@ -161,7 +163,7 @@ run_install() {
     PARAM_SHA256="${1}" \
     PARAM_INSTALL_PATH="${INSTALL_DIR}" \
     PARAM_SKIP_IF_PRESENT="${2}" \
-    bash "$SCRIPT"
+    exec_step "$SCRIPT"
 }
 
 @test "skips the download when a working CircleCI CLI is already on PATH" {

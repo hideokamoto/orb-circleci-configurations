@@ -23,14 +23,8 @@ halt_on_ci_skip_marker() {
     fi
 }
 
-# Entry point invoked when this script is executed directly (not sourced
-# by bats-core; see the guard below).
-main() {
-    halt_on_ci_skip_marker
-}
-
 # Will not run if sourced for bats-core tests.
 ORB_TEST_ENV="bats-core"
 if [ "${0#*"$ORB_TEST_ENV"}" = "$0" ]; then
-    main
+    halt_on_ci_skip_marker
 fi
