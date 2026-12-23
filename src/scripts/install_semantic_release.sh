@@ -83,14 +83,8 @@ install_tools() {
   printf 'export PATH=%s:${PATH}\n' "$(printf '%q' "${prefix}/node_modules/.bin")" >> "${BASH_ENV}"
 }
 
-# Script entry point, run only when this file is executed directly (not
-# sourced by BATS -- see the ORB_TEST_ENV guard below).
-main() {
-  install_tools
-}
-
 # Will not run if sourced for bats-core tests.
 ORB_TEST_ENV="bats-core"
 if [ "${0#*"$ORB_TEST_ENV"}" = "$0" ]; then
-    main
+    install_tools
 fi

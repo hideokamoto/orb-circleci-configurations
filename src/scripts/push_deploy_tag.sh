@@ -176,23 +176,8 @@ push_deploy_tag() {
     return "${push_status}"
 }
 
-# main
-#
-# Entry point run when this script is executed directly (as opposed to
-# being sourced by the bats-core test suite). Delegates to
-# push_deploy_tag().
-# Arguments:
-#   None.
-# Outputs:
-#   None of its own; see push_deploy_tag().
-# Returns:
-#   The exit status of push_deploy_tag().
-main() {
-    push_deploy_tag
-}
-
 # Will not run if sourced for bats-core tests.
 ORB_TEST_ENV="bats-core"
 if [ "${0#*"$ORB_TEST_ENV"}" = "$0" ]; then
-    main
+    push_deploy_tag
 fi

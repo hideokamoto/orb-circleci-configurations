@@ -114,17 +114,8 @@ resolve_deploy_tag() {
     printf 'export %s=%q\n' "$output_env" "$tag" >> "$BASH_ENV"
 }
 
-# Entry point invoked when this script is executed directly (not sourced).
-#
-# Arguments: none.
-# Returns: whatever resolve_deploy_tag returns.
-# Side effects: same as resolve_deploy_tag.
-main() {
-    resolve_deploy_tag
-}
-
 # Will not run if sourced for bats-core tests.
 ORB_TEST_ENV="bats-core"
 if [ "${0#*"$ORB_TEST_ENV"}" = "$0" ]; then
-    main
+    resolve_deploy_tag
 fi

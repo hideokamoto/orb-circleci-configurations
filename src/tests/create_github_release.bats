@@ -15,8 +15,7 @@
 # calls to HALT_LOG so a halt can be asserted without actually stopping
 # the step.
 #
-# The script is run as a real subprocess (run_step) rather than sourced, so its "Will not run if sourced for bats-core tests" guard does
-# not apply here and main() executes exactly as it would in a real job.
+# The script is run as a real subprocess (run_step) rather than sourced.
 
 load test_helper
 

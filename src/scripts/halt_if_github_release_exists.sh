@@ -55,17 +55,8 @@ halt_if_github_release_exists() {
     echo "No GitHub Release for ${tag} yet; continuing."
 }
 
-# Entry point invoked when this script is executed directly (not sourced
-# by bats-core; see the guard below).
-# Args: none.
-# Returns: the exit status of halt_if_github_release_exists.
-# Side effects: same as halt_if_github_release_exists.
-main() {
-    halt_if_github_release_exists
-}
-
 # Will not run if sourced for bats-core tests.
 ORB_TEST_ENV="bats-core"
 if [ "${0#*"$ORB_TEST_ENV"}" = "$0" ]; then
-    main
+    halt_if_github_release_exists
 fi

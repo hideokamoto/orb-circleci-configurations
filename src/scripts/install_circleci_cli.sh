@@ -108,24 +108,8 @@ install_circleci_cli() {
   sudo install -m 0755 "${tmp_dir}/circleci" "${install_path}/circleci"
 }
 
-#######################################
-# Entry point run when this script is executed directly (not sourced, as
-# bats-core does for unit testing).
-# Globals:
-#   None.
-# Arguments:
-#   None.
-# Outputs:
-#   None (see install_circleci_cli, which this delegates to entirely).
-# Returns:
-#   install_circleci_cli's exit status.
-#######################################
-main() {
-  install_circleci_cli
-}
-
 # Will not run if sourced for bats-core tests.
 ORB_TEST_ENV="bats-core"
 if [ "${0#*"$ORB_TEST_ENV"}" = "$0" ]; then
-    main
+    install_circleci_cli
 fi

@@ -123,18 +123,8 @@ create_github_release() {
     fi
 }
 
-# Entry point invoked when this script is executed directly (not sourced
-# by bats-core; see the guard below).
-# Args: none.
-# Returns: the exit status of create_github_release.
-# Side effects: same as create_github_release (gh release view/create,
-#   possible circleci-agent step halt).
-main() {
-    create_github_release
-}
-
 # Will not run if sourced for bats-core tests.
 ORB_TEST_ENV="bats-core"
 if [ "${0#*"$ORB_TEST_ENV"}" = "$0" ]; then
-    main
+    create_github_release
 fi

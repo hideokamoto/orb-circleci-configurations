@@ -429,23 +429,8 @@ wporg_svn_deploy() (
     echo "If release confirmation is on for this plugin, approve the release from the email WordPress.org sends before it goes live."
 )
 
-# main
-#
-# Entry point run when this script is executed directly (as opposed to
-# being sourced by the bats-core test suite). Delegates to
-# wporg_svn_deploy().
-# Arguments:
-#   None.
-# Outputs:
-#   None of its own; see wporg_svn_deploy().
-# Returns:
-#   The exit status of wporg_svn_deploy().
-main() {
-    wporg_svn_deploy
-}
-
 # Will not run if sourced for bats-core tests.
 ORB_TEST_ENV="bats-core"
 if [ "${0#*"$ORB_TEST_ENV"}" = "$0" ]; then
-    main
+    wporg_svn_deploy
 fi
