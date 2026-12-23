@@ -91,14 +91,18 @@ head_revision() {
   svnlook youngest "${REPO}"
 }
 
+# Compare captured svn output, never `svn ... | grep -q`: sourcing the script
+# turns on pipefail here, and grep -q exits at its first match, so svn can fail
+# on the closed pipe although the text is there.
+
 @test "publishes trunk and tags/<version> in a single commit" {
   run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
   [ "$(head_revision)" -eq 2 ]
-  svn cat "${REPO_URL}/trunk/my-plugin.php" | grep -q "Version: 1.2.3"
-  svn cat "${REPO_URL}/tags/1.2.3/includes/helper.php" | grep -q "helper"
+  [[ "$(svn cat "${REPO_URL}/trunk/my-plugin.php")" == *"Version: 1.2.3"* ]]
+  [[ "$(svn cat "${REPO_URL}/tags/1.2.3/includes/helper.php")" == *"helper"* ]]
   [ "$(svn log -q -r HEAD "${REPO_URL}" | sed -n 2p | cut -d'|' -f2 | tr -d ' ')" = "deployer" ]
-  svn log -r HEAD "${REPO_URL}" | grep -q "Update to version 1.2.3 from CircleCI"
+  [[ "$(svn log -r HEAD "${REPO_URL}")" == *"Update to version 1.2.3 from CircleCI"* ]]
 }
 
 @test "never prints the password" {
@@ -131,20 +135,20 @@ head_revision() {
   echo "x" > "${BUILD}/includes/with space@2x.txt"
   run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
-  svn ls "${REPO_URL}/trunk/includes/" | grep -qx "with space@2x.txt"
+  [[ $'\n'"$(svn ls "${REPO_URL}/trunk/includes/")"$'\n' == *$'\n'"with space@2x.txt"$'\n'* ]]
   rm "${BUILD}/includes/with space@2x.txt"
   write_plugin 1.2.4
   export RELEASE_VERSION="1.2.4"
   run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
-  ! svn ls "${REPO_URL}/trunk/includes/" | grep -q "with space"
+  [[ "$(svn ls "${REPO_URL}/trunk/includes/")" != *"with space"* ]]
 }
 
 @test "publishes files that svn's default global-ignores would skip" {
   echo "x" > "${BUILD}/.DS_Store"
   run_step "${SCRIPT}"
   [ "$status" -eq 0 ]
-  svn ls "${REPO_URL}/trunk/" | grep -qx ".DS_Store"
+  [[ $'\n'"$(svn ls "${REPO_URL}/trunk/")"$'\n' == *$'\n'".DS_Store"$'\n'* ]]
 }
 
 @test "syncs assets_dir into assets/ and sets image mime types" {
@@ -156,7 +160,7 @@ head_revision() {
   [ "$status" -eq 0 ]
   [ "$(svn propget svn:mime-type "${REPO_URL}/assets/banner-772x250.png")" = "image/png" ]
   [ "$(svn propget svn:mime-type "${REPO_URL}/assets/icon.svg")" = "image/svg+xml" ]
-  ! svn ls "${REPO_URL}/tags/1.2.3/" | grep -q "banner"
+  [[ "$(svn ls "${REPO_URL}/tags/1.2.3/")" != *"banner"* ]]
 }
 
 @test "leaves assets/ alone when assets_dir does not exist" {
@@ -282,7 +286,7 @@ head_revision() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"not moving trunk back"* ]]
   [ "$(head_revision)" -eq "${before}" ]
-  svn cat "${REPO_URL}/trunk/readme.txt" | grep -q "Stable tag: 1.2.4"
+  [[ "$(svn cat "${REPO_URL}/trunk/readme.txt")" == *"Stable tag: 1.2.4"* ]]
 }
 
 @test "fails when tags/<version> exists but trunk serves an older version" {
