@@ -88,6 +88,20 @@ readme_stable_tag() {
         sed -E 's/.*[Ss][Tt][Aa][Bb][Ll][Ee] [Tt][Aa][Gg]:[[:space:]]*//; s/[[:space:]]+$//'
 }
 
+# find_readme
+#
+# Prints the path of the readme in directory $1, or nothing when it has none.
+# readme.txt wins over readme.md.
+find_readme() {
+    local readme
+    for readme in "$1/readme.txt" "$1/readme.md"; do
+        if [ -f "${readme}" ]; then
+            printf '%s' "${readme}"
+            return 0
+        fi
+    done
+}
+
 # is_plain_version
 #
 # Returns 0 when $1 is dot-separated whole numbers without leading zeros
@@ -109,15 +123,12 @@ is_plain_version() {
 #   $1 - the trunk/ directory of the working copy
 served_version() {
     local readme tag
-    for readme in "$1/readme.txt" "$1/readme.md"; do
-        if [ -f "${readme}" ]; then
-            tag="$(readme_stable_tag "${readme}")"
-            if [ "${tag}" != "trunk" ]; then
-                printf '%s' "${tag}"
-            fi
-            return 0
-        fi
-    done
+    readme="$(find_readme "$1")"
+    [ -n "${readme}" ] || return 0
+    tag="$(readme_stable_tag "${readme}")"
+    if [ "${tag}" != "trunk" ]; then
+        printf '%s' "${tag}"
+    fi
 }
 
 # version_lt
@@ -126,6 +137,43 @@ served_version() {
 # pass is_plain_version, so that `sort -V` agrees with version_compare().
 version_lt() {
     [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" = "$1" ]
+}
+
+# check_build_version
+#
+# Checks that the main plugin file and the readme of a build both name the
+# version being released.
+# Arguments:
+#   $1 - the build directory
+#   $2 - the main plugin file, relative to $1
+#   $3 - the release version
+# Returns:
+#   0 when both match; 1 with an error on stderr when a file is missing or
+#   names another version.
+check_build_version() {
+    local build_dir="$1" main_file="$2" version="$3"
+    local header_version readme stable_tag
+    if [ ! -f "${build_dir}/${main_file}" ]; then
+        echo "Main plugin file '${main_file}' was not found in ${build_dir}." >&2
+        return 1
+    fi
+    header_version="$(plugin_header_version "${build_dir}/${main_file}")"
+    if [ "${header_version}" != "${version}" ]; then
+        echo "${main_file} says Version: '${header_version}', but the release version is '${version}'." >&2
+        return 1
+    fi
+
+    readme="$(find_readme "${build_dir}")"
+    if [ -z "${readme}" ]; then
+        echo "No readme.txt or readme.md in ${build_dir}." >&2
+        return 1
+    fi
+    stable_tag="$(readme_stable_tag "${readme}")"
+    if [ "${stable_tag}" != "${version}" ]; then
+        echo "$(basename "${readme}") says Stable tag: '${stable_tag}', but the release version is '${version}'." >&2
+        echo "WordPress.org serves the version named by trunk's Stable tag, so they must match." >&2
+        return 1
+    fi
 }
 
 # find_symlinks
@@ -276,33 +324,7 @@ wporg_svn_deploy() (
     fi
 
     main_file="${main_file:-${slug}.php}"
-    if [ ! -f "${build_dir}/${main_file}" ]; then
-        echo "Main plugin file '${main_file}' was not found in ${build_dir}." >&2
-        return 1
-    fi
-    local header_version
-    header_version="$(plugin_header_version "${build_dir}/${main_file}")"
-    if [ "${header_version}" != "${version}" ]; then
-        echo "${main_file} says Version: '${header_version}', but the release version is '${version}'." >&2
-        return 1
-    fi
-
-    local readme=""
-    if [ -f "${build_dir}/readme.txt" ]; then
-        readme="${build_dir}/readme.txt"
-    elif [ -f "${build_dir}/readme.md" ]; then
-        readme="${build_dir}/readme.md"
-    else
-        echo "No readme.txt or readme.md in ${build_dir}." >&2
-        return 1
-    fi
-    local stable_tag
-    stable_tag="$(readme_stable_tag "${readme}")"
-    if [ "${stable_tag}" != "${version}" ]; then
-        echo "$(basename "${readme}") says Stable tag: '${stable_tag}', but the release version is '${version}'." >&2
-        echo "WordPress.org serves the version named by trunk's Stable tag, so they must match." >&2
-        return 1
-    fi
+    check_build_version "${build_dir}" "${main_file}" "${version}"
 
     username="$(read_env_var username_env "${PARAM_USERNAME_ENV:-SVN_USERNAME}")"
     password="$(read_env_var password_env "${PARAM_PASSWORD_ENV:-SVN_PASSWORD}")"
