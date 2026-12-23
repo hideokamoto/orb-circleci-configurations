@@ -733,3 +733,71 @@ export const foo = 1;'
     [[ "$output" == *"[guard_config_changed] .circleci/config.yml"* ]]
     [[ "$output" == *"[ignore_build_errors] next.config.js:1"* ]]
 }
+
+@test "an allow entry turns a tsconfig exclude and a deleted test into warnings" {
+    export PARAM_ALLOW="tsconfig.json src/foo.test.ts"
+    write_file tsconfig.json '{ "exclude": ["node_modules", "**/*.test.ts"] }'
+    git rm --quiet src/foo.test.ts
+    commit_all "allowed exceptions"
+
+    run_step "$SCRIPT"
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '[.warnings[] | [.rule, .path]]' "$PARAM_REPORT_PATH")" = \
+        '[["tsconfig_test_exclude_allowed","tsconfig.json"],["deleted_test_allowed","src/foo.test.ts"]]' ]
+    [ "$(jq '.blocked | length' "$PARAM_REPORT_PATH")" -eq 0 ]
+}
+
+@test "allow does not excuse a change to the guard's own config" {
+    write_file .circleci/config.yml 'jobs:
+  - verification_guard'
+    commit_all "guard"
+    git push --quiet origin feature:main
+    export PARAM_ALLOW=".circleci/*"
+    write_file .circleci/config.yml 'jobs: []'
+    commit_all "remove guard"
+
+    run_step "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[guard_config_changed] .circleci/config.yml"* ]]
+}
+
+@test "deleting a Go or pytest test while its source stays fails" {
+    write_file pkg/calc.go 'package pkg'
+    write_file pkg/calc_test.go 'package pkg'
+    write_file app/calc.py 'x = 1'
+    write_file app/test_calc.py 'def test_x(): pass'
+    commit_all "go and python"
+    git push --quiet origin feature:main
+    git rm --quiet pkg/calc_test.go app/test_calc.py
+    commit_all "delete tests"
+
+    run_step "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"[deleted_test] pkg/calc_test.go: source kept: pkg/calc.go"* ]]
+    [[ "$output" == *"[deleted_test] app/test_calc.py: source kept: app/calc.py"* ]]
+}
+
+@test "a shallow checkout is deepened to find the base" {
+    write_file src/bar.ts 'export const bar = 1;'
+    commit_all "one"
+    write_file src/bar.ts 'export const bar = 2; // eslint-disable-line'
+    commit_all "two"
+    git push --quiet origin feature
+    git clone --quiet --depth 1 --branch feature "file://$ORIGIN" "$TEST_DIR/shallow"
+    cd "$TEST_DIR/shallow"
+
+    run_step "$SCRIPT"
+    [ "$status" -eq 0 ]
+    [ "$(jq -r .base "$PARAM_REPORT_PATH")" = "$(git rev-parse origin/main)" ]
+    [ "$(jq -r '.warnings[0].rule' "$PARAM_REPORT_PATH")" = suppression ]
+}
+
+@test "a branch with no history in common with the default branch fails closed" {
+    git checkout --quiet --orphan unrelated
+    commit_all "unrelated"
+
+    run_step "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Could not resolve the base revision (default branch: main)"* ]]
+    [ "$(jq -r .status "$PARAM_REPORT_PATH")" = base_unresolved ]
+}

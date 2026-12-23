@@ -264,6 +264,17 @@ teardown() {
   grep -q '^run release update svc-wf-123 --status=RUNNING$' "$CLI_CALL_LOG"
 }
 
+@test "deploy_marker_update keeps the CLI's output in the job log on success" {
+  export PARAM_ACTION="update"
+  export PARAM_COMPONENT_NAME="svc"
+  export PARAM_STATUS="RUNNING"
+  export STUB_OUTPUT="release svc-wf-123 updated"
+
+  run_step "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$output" = "release svc-wf-123 updated" ]
+}
+
 @test "deploy_marker_update sends SUCCESS without a failure reason" {
   export PARAM_ACTION="update"
   export PARAM_COMPONENT_NAME="svc"

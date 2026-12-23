@@ -428,3 +428,22 @@ teardown() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"already has deploy tag ${old_tag}"* ]]
 }
+
+@test "fails without tagging when tag_regex is not a valid regular expression" {
+  export PARAM_DATE_FORMAT="%Y.%m.%d" PARAM_SHA_LENGTH="7" PARAM_TAG_REGEX='('
+
+  run_step "${SCRIPT}"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"is not a valid extended regular expression"* ]]
+  [ -z "$(git tag -l)" ]
+}
+
+@test "fails without tagging when the remote tags cannot be listed" {
+  export PARAM_DATE_FORMAT="%Y.%m.%d" PARAM_SHA_LENGTH="7"
+  git remote set-url origin "${TEST_DIR}/missing.git"
+
+  run_step "${SCRIPT}"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Could not list remote tags"* ]]
+  [ -z "$(git tag -l)" ]
+}

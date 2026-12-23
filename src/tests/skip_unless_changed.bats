@@ -348,3 +348,14 @@ commit_file() {
     [[ "$output" == *"Could not resolve a head revision; continuing (fail-safe)"* ]]
     [ ! -f "$HALT_LOG" ]
 }
+
+@test "an unknown fallback fails the step" {
+    commit_file "src/app.ts" "v1"
+    export CIRCLE_SHA1="$(git rev-parse HEAD)"
+    export PARAM_FALLBACK="bogus"
+
+    run_step "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Unknown PARAM_FALLBACK: bogus"* ]]
+    [ ! -f "$HALT_LOG" ]
+}

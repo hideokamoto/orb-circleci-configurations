@@ -457,3 +457,86 @@ head_revision() {
   [ "$(expand_env_refs '`id` ${A')" = '`id` ${A' ]
   [ "$(expand_env_refs 'a$')" = 'a$' ]
 }
+
+@test "fails when build_dir is not a directory" {
+  export PARAM_BUILD_DIR="${TEST_DIR}/missing"
+  run_step "${SCRIPT}"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"build_dir '${TEST_DIR}/missing' is not a directory."* ]]
+}
+
+@test "fails when the main plugin file is missing" {
+  export PARAM_MAIN_FILE="other.php"
+  run_step "${SCRIPT}"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Main plugin file 'other.php' was not found"* ]]
+  [ "$(head_revision)" -eq 1 ]
+}
+
+@test "reads the Stable tag from readme.md when there is no readme.txt" {
+  mv "${BUILD}/readme.txt" "${BUILD}/readme.md"
+  run_step "${SCRIPT}"
+  [ "$status" -eq 0 ]
+  svn ls "${REPO_URL}/tags/1.2.3/readme.md" >/dev/null
+
+  # An older version is then refused from trunk's readme.md too.
+  write_plugin 1.2.2
+  mv "${BUILD}/readme.txt" "${BUILD}/readme.md"
+  export RELEASE_VERSION="1.2.2"
+  run_step "${SCRIPT}"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"trunk already serves 1.2.3"* ]]
+  [ "$(head_revision)" -eq 2 ]
+}
+
+@test "readme.txt wins over readme.md" {
+  printf 'Stable tag: 9.9.9\n' > "${BUILD}/readme.md"
+  run_step "${SCRIPT}"
+  [ "$status" -eq 0 ]
+  [ "$(head_revision)" -eq 2 ]
+}
+
+@test "fails when the build has no readme" {
+  mv "${BUILD}/readme.txt" "${BUILD}/notes.txt"
+  run_step "${SCRIPT}"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"No readme.txt or readme.md in ${BUILD}."* ]]
+  [ "$(head_revision)" -eq 1 ]
+}
+
+@test "creates assets/ when the repository has none, with a mime type per image kind" {
+  svn delete --quiet -m "no assets" "${REPO_URL}/assets"
+  export PARAM_ASSETS_DIR="${TEST_DIR}/assets"
+  mkdir -p "${PARAM_ASSETS_DIR}"
+  touch "${PARAM_ASSETS_DIR}"/{a.PNG,b.jpg,c.jpeg,d.gif,e.svg,notes.txt}
+  run_step "${SCRIPT}"
+  [ "$status" -eq 0 ]
+  run svn propget -R svn:mime-type "${REPO_URL}/assets"
+  [ "$(printf '%s\n' "$output" | sed "s#^${REPO_URL}/assets/##" | sort)" = "a.PNG - image/png
+b.jpg - image/jpeg
+c.jpeg - image/jpeg
+d.gif - image/gif
+e.svg - image/svg+xml" ]
+  svn ls "${REPO_URL}/assets/notes.txt" >/dev/null
+}
+
+@test "fails on a username_env that is not a variable name, even in a dry run" {
+  export PARAM_DRY_RUN="1" PARAM_USERNAME_ENV="not a name"
+  run_step "${SCRIPT}"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"username_env 'not a name' is not a valid environment variable name."* ]]
+  [[ "$output" != *"Checking out"* ]]
+}
+
+@test "ensure_tools installs only the tools that are missing" {
+  local bin="${TEST_DIR}/bin"
+  mkdir -p "${bin}"
+  ln -s "$(command -v env)" "$(command -v id)" "${bin}/"
+  printf '#!/bin/sh\necho "$*" >> "%s/apt.log"\n' "${TEST_DIR}" > "${bin}/apt-get"
+  printf '#!/bin/sh\nexec "$@"\n' > "${bin}/sudo"
+  printf '#!/bin/sh\n' > "${bin}/rsync"
+  chmod +x "${bin}"/{apt-get,sudo,rsync}
+  PATH="${bin}" ensure_tools
+  [ "$(cat "${TEST_DIR}/apt.log")" = "update -qq
+install -y -qq subversion" ]
+}
