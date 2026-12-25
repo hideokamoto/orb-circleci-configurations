@@ -93,9 +93,12 @@ resolve_base_from_default_branch() {
             return 0
         fi
     fi
-    # Best-effort: with an older copy of the default branch the merge-base is
-    # an older commit, so more paths count as changed, never fewer.
-    git fetch --quiet origin "+refs/heads/${default_branch}:${remote_ref}" || true
+    # An older copy of the default branch would give an older merge-base, whose
+    # diff can miss a path the branch put back to its earlier content.
+    if ! git fetch --quiet origin "+refs/heads/${default_branch}:${remote_ref}"; then
+        BASE_SOURCE="undetermined (base_revision parameter was empty and origin's default branch could not be fetched)"
+        return 0
+    fi
 
     if [ "${CIRCLE_BRANCH:-}" = "$default_branch" ] && git merge-base --is-ancestor "$HEAD" "$remote_ref" 2>/dev/null; then
         BASE="$(git rev-parse --verify --quiet "${HEAD}^1" || true)"

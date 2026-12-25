@@ -575,6 +575,28 @@ use_merge_base_on() {
     [ ! -f "$HALT_LOG" ]
 }
 
+@test "merge_base: continues when main cannot be fetched, instead of using the older copy" {
+    start_main
+    OLD_SHA="$(git rev-parse HEAD)"
+    commit_file "web/specs/app.qnt" "spec v2"
+    git push --quiet origin main
+    # The branch puts the spec back to v1, so against the older main only
+    # README.md differs, while against the real branch point the spec does too.
+    git checkout --quiet -b feature
+    commit_file "web/specs/app.qnt" "spec v1"
+    commit_file "README.md" "docs"
+    git update-ref refs/remotes/origin/main "$OLD_SHA"
+    REAL_GIT="$(command -v git)"
+    printf '#!/usr/bin/env bash\n[ "$1" = fetch ] && exit 128\nexec "%s" "$@"\n' "$REAL_GIT" > "$STUB_DIR/git"
+    chmod +x "$STUB_DIR/git"
+
+    use_merge_base_on feature
+    run_step "$SCRIPT"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"origin's default branch could not be fetched"* ]]
+    [ ! -f "$HALT_LOG" ]
+}
+
 @test "merge_base: a branch with no history in common with main continues (fail-safe)" {
     start_main
     git checkout --quiet --orphan unrelated
