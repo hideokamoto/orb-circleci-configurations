@@ -61,13 +61,60 @@ resolve_base_from_deploy_tag() {
     fi
 }
 
+# Prints the branch origin's HEAD points at, or nothing when it cannot be
+# resolved.
+remote_default_branch() {
+    git ls-remote --symref origin HEAD 2>/dev/null \
+        | awk -F'\t' '!found && $2 == "HEAD" && sub(/^ref: refs\/heads\//, "", $1) { print $1; found = 1 }' || true
+}
+
+# Resolves PARAM_FALLBACK=merge_base. A commit of origin's default branch, in
+# a pipeline for that branch, is compared with its first parent; anything else
+# is compared with its merge-base with the default branch. CIRCLE_BRANCH alone
+# does not decide it, because a pull request opened from a fork's main also
+# reports "main". Takes no arguments and reads the $HEAD global. Prints
+# nothing; sets the BASE and BASE_SOURCE globals, leaving BASE empty when the
+# base cannot be determined.
+resolve_base_from_default_branch() {
+    local default_branch remote_ref
+    BASE=""
+    default_branch="$(remote_default_branch)"
+    if [ -z "$default_branch" ]; then
+        BASE_SOURCE="undetermined (base_revision parameter was empty and origin's default branch could not be read)"
+        return 0
+    fi
+    remote_ref="refs/remotes/origin/${default_branch}"
+
+    # In a shallow clone git can report a wrong merge-base instead of none.
+    if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+        git fetch --quiet --unshallow origin || true
+        if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+            BASE_SOURCE="undetermined (base_revision parameter was empty and the shallow clone's history could not be fetched)"
+            return 0
+        fi
+    fi
+    # An older copy of the default branch would give an older merge-base, whose
+    # diff can miss a path the branch put back to its earlier content.
+    if ! git fetch --quiet origin "+refs/heads/${default_branch}:${remote_ref}"; then
+        BASE_SOURCE="undetermined (base_revision parameter was empty and origin's default branch could not be fetched)"
+        return 0
+    fi
+
+    if [ "${CIRCLE_BRANCH:-}" = "$default_branch" ] && git merge-base --is-ancestor "$HEAD" "$remote_ref" 2>/dev/null; then
+        BASE="$(git rev-parse --verify --quiet "${HEAD}^1" || true)"
+        BASE_SOURCE="${HEAD}^1, the previous commit of ${default_branch} (fallback: base_revision parameter was empty)"
+    else
+        BASE="$(git merge-base "$HEAD" "$remote_ref" 2>/dev/null || true)"
+        BASE_SOURCE="merge-base with origin/${default_branch} (fallback: base_revision parameter was empty)"
+    fi
+}
+
 # Resolves the base revision to diff from: PARAM_BASE_REVISION (subst'd)
 # when non-empty, otherwise the strategy named by PARAM_FALLBACK
-# (deploy_tag / parent_commit / none). Takes no arguments and reads the
-# $HEAD global, which must already be set (resolve_base_from_deploy_tag
-# needs it). Prints nothing; sets the BASE and BASE_SOURCE globals. Exits
-# the script with status 1 if PARAM_FALLBACK is not one of the three known
-# values.
+# (deploy_tag / parent_commit / merge_base / none). Takes no arguments and
+# reads the $HEAD global, which must already be set. Prints nothing; sets the
+# BASE and BASE_SOURCE globals. Exits the script with status 1 if
+# PARAM_FALLBACK is not one of the four known values.
 resolve_base() {
     local base
     base="$("$CIRCLECI_CLI" env subst "${PARAM_BASE_REVISION}")"
@@ -85,6 +132,9 @@ resolve_base() {
             BASE="$(git rev-parse --verify --quiet HEAD^1 || true)"
             BASE_SOURCE="HEAD^1 (fallback: base_revision parameter was empty)"
             ;;
+        merge_base)
+            resolve_base_from_default_branch
+            ;;
         none)
             BASE=""
             BASE_SOURCE="not resolved (base_revision parameter was empty, fallback=none)"
@@ -98,14 +148,16 @@ resolve_base() {
 
 # Lists the paths that differ between $BASE and $HEAD (the globals set by
 # resolve_base/resolve_head). Takes no arguments. Prints one changed path
-# per line to stdout; has no other side effects. Can fail (propagate a
+# per line to stdout; has no other side effects. A rename prints both paths
+# (git would list only the new one), and non-ASCII paths are printed as they
+# are (git would quote them), so PARAM_PATTERN sees every path involved. Can fail (propagate a
 # non-zero exit) if `git diff` itself fails, e.g. on a revision that
 # stopped resolving between main's validation and this call; callers under
 # `set -e` must invoke this inside a conditional rather than a bare
 # assignment, so that failure can be treated as fail-safe rather than
 # aborting the whole script.
 changed_files() {
-    git diff --name-only "$BASE" "$HEAD"
+    git -c core.quotePath=false diff --name-only --no-renames "$BASE" "$HEAD"
 }
 
 # Decides, from the changed paths on stdin (one per line) and
