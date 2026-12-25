@@ -32,7 +32,7 @@ parameters:
       `$CIRCLE_SHA1`, the commit this job is running against.
   fallback:
     type: enum
-    enum: ["deploy_tag", "parent_commit", "none"]
+    enum: ["deploy_tag", "parent_commit", "merge_base", "none"]
     default: "deploy_tag"
     description: >
       How to resolve a base revision when `base_revision` is empty.
@@ -47,7 +47,16 @@ parameters:
       back, so a multi-commit push where only the *last* commit avoids the
       pattern can under-evaluate the earlier commits — acceptable when the
       cost of a missed skip is "re-run this job once more", not "skip a
-      production deploy". `none` never falls back, so an empty
+      production deploy". `merge_base` suits checks that run on every branch:
+      on a branch it resolves to the merge-base with origin's default branch,
+      so every commit of the branch counts and commits merged in from the
+      default branch do not; on the default branch it resolves to the
+      commit's first parent, the state before the last merge. A push of
+      several commits straight to the default branch is therefore judged by
+      its last commit only, and a check that failed or was canceled there is
+      not repeated by the next merge that leaves its paths alone. The default
+      branch is read from origin; when it, or the history needed for the
+      merge-base, cannot be read, the job continues. `none` never falls back, so an empty
       `base_revision` always resolves to "cannot determine base" and the
       job continues (fail-safe).
   mode:

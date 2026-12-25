@@ -300,6 +300,24 @@ jobs:
       - run:
           name: Confirm this step ran (job was not halted)
           command: echo "skip_unless_changed continued past the skip check as expected"
+  test_skip_unless_changed_merge_base:
+    # Runs fallback=merge_base with the credentials and the blobless clone of a
+    # real checkout. The pattern matches every path, so the job always continues;
+    # the last step fails unless the command read origin's default branch and
+    # fetched it.
+    executor: configurations/base_pinned
+    steps:
+      - checkout
+      - run:
+          name: Drop the default branch ref so that the command has to fetch it
+          command: git update-ref -d refs/remotes/origin/main
+      - configurations/skip_unless_changed:
+          fallback: merge_base
+          mode: skip_unless_matches
+          pattern: '.'
+      - run:
+          name: Assert the command fetched the default branch and a base exists
+          command: git merge-base HEAD refs/remotes/origin/main
   # Exercises configurations/resolve_deploy_tag end to end against a local git
   # fixture repo (its own bare "origin" remote, never a real one), so
   # `git fetch --tags --force origin` and `git tag --points-at` run for real
@@ -579,6 +597,8 @@ workflows:
           filters: *filters
       - test_skip_unless_changed:
           filters: *filters
+      - test_skip_unless_changed_merge_base:
+          filters: *filters
       - test_detect_verification_removal:
           filters: *filters
       - test_with_deploy_marker:
@@ -710,6 +730,7 @@ workflows:
             - test_generate_release_notes_from_deploy_diff
             - test_with_deploy_marker
             - test_skip_unless_changed
+            - test_skip_unless_changed_merge_base
             - test_detect_verification_removal
             - test_resolve_deploy_tag
             - test_resolve_deploy_tag_halts_without_tag
