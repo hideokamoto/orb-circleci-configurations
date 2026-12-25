@@ -359,3 +359,37 @@ commit_file() {
     [[ "$output" == *"Unknown PARAM_FALLBACK: bogus"* ]]
     [ ! -f "$HALT_LOG" ]
 }
+
+@test "a file moved out of the pattern's paths continues: both ends of a rename count" {
+    commit_file "web/specs/app.qnt" "a spec long enough to be detected as a rename"
+    BASE_SHA="$(git rev-parse HEAD)"
+    mkdir -p archive
+    git mv web/specs/app.qnt archive/app.qnt
+    git commit --quiet -m "move the spec"
+
+    export PARAM_BASE_REVISION="$BASE_SHA"
+    export CIRCLE_SHA1="$(git rev-parse HEAD)"
+    export PARAM_MODE="skip_unless_matches"
+    export PARAM_PATTERN='^web/specs/'
+
+    run_step "$SCRIPT"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"web/specs/app.qnt"* ]]
+    [ ! -f "$HALT_LOG" ]
+}
+
+@test "a non-ASCII path is matched as written, not in git's quoted form" {
+    commit_file "app.js" "v1"
+    BASE_SHA="$(git rev-parse HEAD)"
+    commit_file "web/specs/注文.qnt" "spec"
+
+    export PARAM_BASE_REVISION="$BASE_SHA"
+    export CIRCLE_SHA1="$(git rev-parse HEAD)"
+    export PARAM_MODE="skip_unless_matches"
+    export PARAM_PATTERN='^web/specs/'
+
+    run_step "$SCRIPT"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"web/specs/注文.qnt"* ]]
+    [ ! -f "$HALT_LOG" ]
+}

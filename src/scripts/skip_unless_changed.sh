@@ -98,14 +98,16 @@ resolve_base() {
 
 # Lists the paths that differ between $BASE and $HEAD (the globals set by
 # resolve_base/resolve_head). Takes no arguments. Prints one changed path
-# per line to stdout; has no other side effects. Can fail (propagate a
+# per line to stdout; has no other side effects. A rename prints both paths
+# (git would list only the new one), and non-ASCII paths are printed as they
+# are (git would quote them), so PARAM_PATTERN sees every path involved. Can fail (propagate a
 # non-zero exit) if `git diff` itself fails, e.g. on a revision that
 # stopped resolving between main's validation and this call; callers under
 # `set -e` must invoke this inside a conditional rather than a bare
 # assignment, so that failure can be treated as fail-safe rather than
 # aborting the whole script.
 changed_files() {
-    git diff --name-only "$BASE" "$HEAD"
+    git -c core.quotePath=false diff --name-only --no-renames "$BASE" "$HEAD"
 }
 
 # Decides, from the changed paths on stdin (one per line) and
