@@ -9,7 +9,9 @@ description: >
 
   Steps: checkout, node/install-packages, `<pkg_manager> run <build_script>`,
   cdk_synth, then with run_tests `<pkg_manager> run <test_script>` and
-  store_test_results.
+  store_test_results. pnpm installs with one worker so it fits in a small
+  container. To override, set PNPM_MAX_WORKERS (the number of workers) in the
+  project; for pnpm 9, set PNPM_WORKERS (the number of CPUs to leave idle).
 
   No Docker is available in this job. If the app defines a NodejsFunction,
   add esbuild to its devDependencies so CDK bundles locally; otherwise CDK
@@ -81,6 +83,13 @@ steps:
       condition: << parameters.checkout >>
       steps:
         - checkout
+  - when:
+      condition:
+        equal: [pnpm, << parameters.pkg_manager >>]
+      steps:
+        - run:
+            name: Limit pnpm to one worker (avoids running out of memory)
+            command: <<include(scripts/limit_pnpm_workers.sh)>>
   - node/install-packages:
       pkg-manager: << parameters.pkg_manager >>
   - run:

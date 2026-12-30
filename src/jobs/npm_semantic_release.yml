@@ -68,7 +68,10 @@ parameters:
     default: pnpm
     description: >
       Package manager that installs dependencies (with --ignore-scripts) and
-      runs the default build. bun is installed first with the circleci/node
+      runs the default build. pnpm installs with one worker so it fits in a
+      small container. To override, set PNPM_MAX_WORKERS (the number of
+      workers) in the project; for pnpm 9, set PNPM_WORKERS (the number of
+      CPUs to leave idle). bun is installed first with the circleci/node
       orb's install-bun at bun_version, and needs a committed bun.lock.
   bun_version:
     type: string
@@ -145,6 +148,9 @@ steps:
       condition:
         equal: [pnpm, <<parameters.pkg_manager>>]
       steps:
+        - run:
+            name: Limit pnpm to one worker (avoids running out of memory)
+            command: <<include(scripts/limit_pnpm_workers.sh)>>
         - node/install-packages:
             app-dir: <<parameters.app_dir>>
             pkg-manager: pnpm
