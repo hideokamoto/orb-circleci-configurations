@@ -43,3 +43,20 @@ later_step() {
     # shellcheck disable=SC2016
     [ "$(bash -c 'echo "${OTHER}"')" = "kept" ]
 }
+
+@test "PNPM_WORKERS alone is not overridden by a default PNPM_MAX_WORKERS" {
+    export PNPM_WORKERS=2
+    run_step "${SCRIPT}"
+    [ "$status" -eq 0 ]
+    unset PNPM_WORKERS
+    [ "$(later_step)" = "unset 2" ]
+}
+
+@test "BASH_ENV without a trailing newline is not corrupted" {
+    printf 'export OTHER=kept' >"${BASH_ENV}"
+    run_step "${SCRIPT}"
+    [ "$status" -eq 0 ]
+    # shellcheck disable=SC2016
+    [ "$(bash -c 'echo "${OTHER}"')" = "kept" ]
+    [ "$(later_step)" = "1 1000" ]
+}

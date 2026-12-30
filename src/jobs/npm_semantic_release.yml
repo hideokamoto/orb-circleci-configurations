@@ -69,9 +69,10 @@ parameters:
     description: >
       Package manager that installs dependencies (with --ignore-scripts) and
       runs the default build. pnpm installs with one worker so it fits in a
-      small container; set PNPM_MAX_WORKERS in the project to override. bun is
-      installed first with the circleci/node orb's install-bun at bun_version,
-      and needs a committed bun.lock.
+      small container. To override, set PNPM_MAX_WORKERS (the number of
+      workers) in the project; for pnpm 9, set PNPM_WORKERS (the number of
+      CPUs to leave idle). bun is installed first with the circleci/node
+      orb's install-bun at bun_version, and needs a committed bun.lock.
   bun_version:
     type: string
     default: "1.3.14"
